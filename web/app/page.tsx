@@ -2,6 +2,7 @@
 
 import {
   BadgeCheck,
+  Bot,
   BriefcaseBusiness,
   Building2,
   CalendarDays,
@@ -12,14 +13,16 @@ import {
   ExternalLink,
   Home as HomeIcon,
   Loader2,
+  MessageCircle,
+  PanelRightClose,
   Phone,
   Plus,
   RefreshCw,
+  SendHorizontal,
   ShieldCheck,
   Sparkles,
   Target,
   TimerReset,
-  UserRound,
   Users,
   X,
 } from "lucide-react";
@@ -141,6 +144,12 @@ type EventFormState = {
   venue: string;
   start_date: string;
   end_date: string;
+};
+
+type AiMessage = {
+  id: string;
+  role: "assistant" | "user";
+  content: string;
 };
 
 const menuItems: Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }> = [
@@ -392,6 +401,15 @@ export default function Home() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [manualLeadForm, setManualLeadForm] = useState<LeadFormState>(initialLeadForm);
   const [eventForm, setEventForm] = useState<EventFormState>(initialEventForm);
+  const [aiOpen, setAiOpen] = useState(true);
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [aiMessages, setAiMessages] = useState<AiMessage[]>([
+    {
+      id: "welcome",
+      role: "assistant",
+      content: "你好，我是 CRM AI 助手。你可以让我整理线索、生成跟进话术、解释报备查重或总结当前客户推进重点。",
+    },
+  ]);
 
   const urgentLeads = useMemo(
     () => leads.filter((lead) => lead.ai_status === "project_identified" || lead.has_project),
@@ -584,6 +602,29 @@ export default function Home() {
     openOpportunities.length > 0 ? `${openOpportunities.length} 个商机可推进合同准备。` : "暂无待推进商机。",
   ];
 
+  function sendAiMessage(event?: FormEvent<HTMLFormElement>, suggestedPrompt?: string) {
+    event?.preventDefault();
+    const nextPrompt = (suggestedPrompt ?? aiPrompt).trim();
+    if (!nextPrompt) {
+      return;
+    }
+
+    const userMessage: AiMessage = {
+      id: `user-${Date.now()}`,
+      role: "user",
+      content: nextPrompt,
+    };
+    const assistantMessage: AiMessage = {
+      id: `assistant-${Date.now()}`,
+      role: "assistant",
+      content: "已收到。当前先保留为前端占位回复，后续接入大模型后会在这里返回真实分析、建议和可执行动作。",
+    };
+
+    setAiMessages((messages) => [...messages, userMessage, assistantMessage]);
+    setAiPrompt("");
+    setAiOpen(true);
+  }
+
   return (
     <main className="app-layout">
       <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
@@ -594,7 +635,7 @@ export default function Home() {
           <h1>AI CRM 工作台</h1>
         </div>
         <div className="top-actions">
-          <button className="secondary-action" type="button" disabled title="后续接入">
+          <button className="secondary-action" type="button" onClick={() => setAiOpen(true)} aria-expanded={aiOpen}>
             <Sparkles size={16} />
             AI 助手
           </button>
@@ -604,18 +645,9 @@ export default function Home() {
         </div>
         </header>
 
-        <section className="metric-strip" aria-label="MVP 指标">
-        <Metric icon={<Users size={18} />} label="线索" value={summary.leads} />
-        <Metric icon={<UserRound size={18} />} label="已分配" value={summary.assigned_leads} />
-        <Metric icon={<ClipboardCheck size={18} />} label="待审核" value={summary.pending_reviews} />
-        <Metric icon={<BadgeCheck size={18} />} label="商机" value={summary.opportunities} />
-        <Metric icon={<Check size={18} />} label="客户" value={summary.customers} />
-        <Metric label="管道金额" value={formatMoney(summary.pipeline_amount)} wide />
-        </section>
-
         {error ? <div className="notice error">{error}</div> : null}
 
-      <div className="workspace">
+      <div className={aiOpen ? "workspace" : "workspace ai-collapsed"}>
         <section className="primary-panel">
           {activeTab === "workbench" ? (
             <Workbench
@@ -675,49 +707,103 @@ export default function Home() {
           ) : null}
         </section>
 
-        <aside className="ai-panel">
-          <div className="panel-heading">
-            <Sparkles size={18} />
-            <h2>AI 协同</h2>
-          </div>
-          <div className="advice-list">
-            {aiAdvice.map((item) => (
-              <div className="advice-item" key={item}>
-                {item}
-              </div>
-            ))}
-          </div>
-          <div className="ai-actions">
-            <button type="button" disabled>
-              自动提取字段
-            </button>
-            <button type="button" disabled>
-              生成跟进建议
-            </button>
-            <button type="button" disabled>
-              智能查重解释
-            </button>
-          </div>
-          <div className="rule-box">
-            <span>查重规则</span>
-            <strong>项目名称 + 项目地址 + 承办方名称</strong>
-          </div>
-          <div className="rule-box">
-            <span>分配规则</span>
-            <strong>按客户所在地匹配区域，再轮询业务经理</strong>
-          </div>
-          <div className="rule-box">
-            <span>SLA 规则</span>
-            <strong>展会扫码 24h 首触；明确项目 3 天跟进；潜在客户 7 天维护</strong>
-          </div>
-          <div className="rule-box">
-            <span>报备保护</span>
-            <strong>审核通过后默认 180 天有效，保护期剩余 15 天提醒续期</strong>
-          </div>
-        </aside>
+        {aiOpen ? (
+          <AiChatPanel
+            messages={aiMessages}
+            prompt={aiPrompt}
+            suggestions={aiAdvice}
+            onPromptChange={setAiPrompt}
+            onSubmit={sendAiMessage}
+            onClose={() => setAiOpen(false)}
+          />
+        ) : null}
         </div>
+        {!aiOpen ? (
+          <button className="ai-floating-entry" type="button" onClick={() => setAiOpen(true)} aria-label="打开 AI 助手">
+            <MessageCircle size={20} />
+            <span>AI 助手</span>
+          </button>
+        ) : null}
       </section>
     </main>
+  );
+}
+
+function AiChatPanel({
+  messages,
+  prompt,
+  suggestions,
+  onPromptChange,
+  onSubmit,
+  onClose,
+}: {
+  messages: AiMessage[];
+  prompt: string;
+  suggestions: string[];
+  onPromptChange: (value: string) => void;
+  onSubmit: (event?: FormEvent<HTMLFormElement>, suggestedPrompt?: string) => void;
+  onClose: () => void;
+}) {
+  const quickPrompts = [
+    "总结当前最需要跟进的线索",
+    "帮我生成客户跟进话术",
+    "解释项目报备查重规则",
+  ];
+
+  return (
+    <aside className="ai-panel" aria-label="AI 对话框">
+      <div className="ai-chat-header">
+        <div className="ai-chat-title">
+          <span className="ai-avatar">
+            <Bot size={18} />
+          </span>
+          <div>
+            <h2>AI 助手</h2>
+            <p>CRM 对话工作台</p>
+          </div>
+        </div>
+        <button className="icon-button" type="button" onClick={onClose} title="收起 AI 助手" aria-label="收起 AI 助手">
+          <PanelRightClose size={18} />
+        </button>
+      </div>
+
+      <div className="ai-context">
+        {suggestions.map((item) => (
+          <button type="button" key={item} onClick={() => onSubmit(undefined, item)}>
+            {item}
+          </button>
+        ))}
+      </div>
+
+      <div className="ai-message-list">
+        {messages.map((message) => (
+          <div className={`ai-message ${message.role}`} key={message.id}>
+            <span>{message.role === "assistant" ? "AI" : "我"}</span>
+            <p>{message.content}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="ai-quick-prompts">
+        {quickPrompts.map((item) => (
+          <button type="button" key={item} onClick={() => onSubmit(undefined, item)}>
+            {item}
+          </button>
+        ))}
+      </div>
+
+      <form className="ai-composer" onSubmit={(event) => onSubmit(event)}>
+        <textarea
+          value={prompt}
+          onChange={(event) => onPromptChange(event.target.value)}
+          placeholder="输入问题，例如：帮我分析这条线索下一步怎么跟进"
+          rows={3}
+        />
+        <button type="submit" disabled={!prompt.trim()} aria-label="发送">
+          <SendHorizontal size={18} />
+        </button>
+      </form>
+    </aside>
   );
 }
 
