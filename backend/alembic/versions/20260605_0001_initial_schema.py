@@ -21,8 +21,12 @@ def base_columns() -> list[sa.Column]:
     return [
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
         sa.Column("tenant_id", postgresql.UUID(as_uuid=True), nullable=False, index=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
     ]
 
 
@@ -33,18 +37,54 @@ def upgrade() -> None:
         sa.Column("name", sa.Text(), nullable=False),
         sa.Column("plan", sa.Text(), nullable=False, server_default="mvp"),
         sa.Column("status", sa.Text(), nullable=False, server_default="active"),
-        sa.Column("ai_policy", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "ai_policy", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")
+        ),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
     )
 
     op.create_table(
         "users",
         *base_columns(),
+        sa.Column("username", sa.Text(), nullable=True),
+        sa.Column("password", sa.Text(), nullable=True),
         sa.Column("name", sa.Text(), nullable=False),
         sa.Column("phone", sa.Text(), nullable=True),
         sa.Column("email", sa.Text(), nullable=True),
+        sa.Column("department_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column(
+            "role_ids", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")
+        ),
         sa.Column("role", sa.Text(), nullable=False, server_default="sales_manager"),
+        sa.Column("status", sa.Text(), nullable=False, server_default="active"),
+    )
+
+    op.create_table(
+        "departments",
+        *base_columns(),
+        sa.Column("name", sa.Text(), nullable=False),
+        sa.Column("parent_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("manager_name", sa.Text(), nullable=True),
+        sa.Column("status", sa.Text(), nullable=False, server_default="active"),
+    )
+
+    op.create_table(
+        "roles",
+        *base_columns(),
+        sa.Column("name", sa.Text(), nullable=False),
+        sa.Column("code", sa.Text(), nullable=False),
+        sa.Column("description", sa.Text(), nullable=True),
+        sa.Column(
+            "menu_permissions",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'[]'::jsonb"),
+        ),
         sa.Column("status", sa.Text(), nullable=False, server_default="active"),
     )
 
@@ -52,7 +92,12 @@ def upgrade() -> None:
         "sales_regions",
         *base_columns(),
         sa.Column("name", sa.Text(), nullable=False),
-        sa.Column("matching_rule", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "matching_rule",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
         sa.Column("assignment_strategy", sa.Text(), nullable=False, server_default="round_robin"),
         sa.Column("status", sa.Text(), nullable=False, server_default="active"),
     )
@@ -74,6 +119,7 @@ def upgrade() -> None:
         sa.Column("venue", sa.Text(), nullable=True),
         sa.Column("start_date", sa.Date(), nullable=True),
         sa.Column("end_date", sa.Date(), nullable=True),
+        sa.Column("status", sa.Text(), nullable=False, server_default="scheduled"),
         sa.Column("qr_code_id", sa.Text(), nullable=True),
         sa.Column("default_region_id", postgresql.UUID(as_uuid=True), nullable=True),
     )
@@ -98,14 +144,18 @@ def upgrade() -> None:
         sa.Column("project_address", sa.Text(), nullable=True),
         sa.Column("contractor_name", sa.Text(), nullable=True),
         sa.Column("official_tender_url", sa.Text(), nullable=True),
-        sa.Column("official_tender_verified", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column(
+            "official_tender_verified", sa.Boolean(), nullable=False, server_default=sa.false()
+        ),
         sa.Column("budget_amount", sa.Numeric(14, 2), nullable=True),
         sa.Column("ai_status", sa.Text(), nullable=False, server_default="new"),
         sa.Column("manual_status", sa.Text(), nullable=False, server_default="new"),
         sa.Column("quality_score", sa.Numeric(5, 2), nullable=True),
         sa.Column("next_follow_up_at", sa.DateTime(timezone=True), nullable=True),
     )
-    op.create_index("ix_leads_tenant_owner_status", "leads", ["tenant_id", "owner_id", "manual_status"])
+    op.create_index(
+        "ix_leads_tenant_owner_status", "leads", ["tenant_id", "owner_id", "manual_status"]
+    )
     op.create_index("ix_leads_tenant_region", "leads", ["tenant_id", "region_id"])
     op.create_index("ix_leads_tenant_phone", "leads", ["tenant_id", "contact_phone"])
 
@@ -118,7 +168,12 @@ def upgrade() -> None:
         sa.Column("channel", sa.Text(), nullable=False, server_default="phone"),
         sa.Column("summary", sa.Text(), nullable=False),
         sa.Column("original_content", sa.Text(), nullable=True),
-        sa.Column("ai_extracted_fields", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "ai_extracted_fields",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
         sa.Column("next_action", sa.Text(), nullable=True),
         sa.Column("next_follow_up_at", sa.DateTime(timezone=True), nullable=True),
     )
@@ -132,14 +187,29 @@ def upgrade() -> None:
         sa.Column("project_name", sa.Text(), nullable=False),
         sa.Column("project_address", sa.Text(), nullable=False),
         sa.Column("contractor_name", sa.Text(), nullable=False),
+        sa.Column("project_contact_name", sa.Text(), nullable=True),
+        sa.Column("project_contact_phone", sa.Text(), nullable=True),
+        sa.Column("project_detail_address", sa.Text(), nullable=True),
+        sa.Column("project_source", sa.Text(), nullable=True),
+        sa.Column("business_type", sa.Text(), nullable=True),
+        sa.Column("designer_name", sa.Text(), nullable=True),
+        sa.Column("proprietor_name", sa.Text(), nullable=True),
+        sa.Column("project_description", sa.Text(), nullable=True),
         sa.Column("owner_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("reviewer_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("status", sa.Text(), nullable=False, server_default="draft"),
         sa.Column("budget_amount", sa.Numeric(14, 2), nullable=True),
         sa.Column("official_tender_url", sa.Text(), nullable=True),
-        sa.Column("official_tender_verified", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column(
+            "official_tender_verified", sa.Boolean(), nullable=False, server_default=sa.false()
+        ),
         sa.Column("solution_scope", sa.Text(), nullable=True),
-        sa.Column("duplicate_check_result", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "duplicate_check_result",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
         sa.Column("conflict_registration_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("project_fingerprint", sa.Text(), nullable=False),
         sa.Column("reject_reason", sa.Text(), nullable=True),
@@ -193,7 +263,22 @@ def upgrade() -> None:
         "customers",
         *base_columns(),
         sa.Column("owner_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("owner_name", sa.Text(), nullable=True),
         sa.Column("name", sa.Text(), nullable=False),
+        sa.Column("legal_representative", sa.Text(), nullable=True),
+        sa.Column("short_name", sa.Text(), nullable=True),
+        sa.Column("common_currency", sa.Text(), nullable=True),
+        sa.Column("registered_capital", sa.Numeric(14, 2), nullable=True),
+        sa.Column("registered_capital_currency", sa.Text(), nullable=True),
+        sa.Column("contact_name", sa.Text(), nullable=True),
+        sa.Column("contact_title", sa.Text(), nullable=True),
+        sa.Column("contact_phone", sa.Text(), nullable=True),
+        sa.Column("contact_email", sa.Text(), nullable=True),
+        sa.Column("contact_region", sa.Text(), nullable=True),
+        sa.Column("contact_detail_address", sa.Text(), nullable=True),
+        sa.Column("registered_region", sa.Text(), nullable=True),
+        sa.Column("registered_detail_address", sa.Text(), nullable=True),
+        sa.Column("business_license_url", sa.Text(), nullable=True),
         sa.Column("customer_type", sa.Text(), nullable=False, server_default="project_customer"),
         sa.Column("city", sa.Text(), nullable=True),
         sa.Column("company_address", sa.Text(), nullable=True),
@@ -212,10 +297,16 @@ def upgrade() -> None:
         sa.Column("action", sa.Text(), nullable=False),
         sa.Column("target_type", sa.Text(), nullable=False),
         sa.Column("target_id", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("before_data", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
-        sa.Column("after_data", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "before_data", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")
+        ),
+        sa.Column(
+            "after_data", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")
+        ),
         sa.Column("reason", sa.Text(), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
     )
 
 
@@ -235,4 +326,3 @@ def downgrade() -> None:
         "tenants",
     ]:
         op.drop_table(table)
-

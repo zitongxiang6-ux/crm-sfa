@@ -1,5 +1,5 @@
 from app.models.audit import AuditLog
-from app.models.core import SalesRegion, SalesRegionManager, Tenant, User
+from app.models.core import Department, Role, SalesRegion, SalesRegionManager, Tenant, User
 from app.models.crm import (
     Customer,
     ExhibitionEvent,
@@ -12,6 +12,7 @@ from app.models.crm import (
 
 __all__ = [
     "AuditLog",
+    "Department",
     "Customer",
     "ExhibitionEvent",
     "FollowUp",
@@ -19,9 +20,9 @@ __all__ = [
     "Opportunity",
     "PotentialCustomer",
     "ProjectRegistration",
+    "Role",
     "SalesRegion",
     "SalesRegionManager",
     "Tenant",
     "User",
 ]
-

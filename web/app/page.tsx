@@ -10,7 +10,8 @@ import {
   ChevronRight,
   ClipboardCheck,
   Copy,
-  ExternalLink,
+  Eye,
+  Edit3,
   Home as HomeIcon,
   Loader2,
   MessageCircle,
@@ -20,9 +21,12 @@ import {
   RefreshCw,
   SendHorizontal,
   ShieldCheck,
+  Settings,
   Sparkles,
   Target,
   TimerReset,
+  Trash2,
+  UserCog,
   Users,
   X,
 } from "lucide-react";
@@ -58,11 +62,14 @@ type EventRow = {
   venue?: string | null;
   start_date?: string | null;
   end_date?: string | null;
+  status?: EventStatus | null;
   qr_code_id?: string | null;
 };
 
 type Lead = {
   id: string;
+  source: string;
+  exhibition_event_id?: string | null;
   contact_name: string;
   contact_phone: string;
   company_name: string;
@@ -86,6 +93,15 @@ type Registration = {
   project_name: string;
   project_address: string;
   contractor_name: string;
+  project_contact_name?: string | null;
+  project_contact_phone?: string | null;
+  project_detail_address?: string | null;
+  project_source?: string | null;
+  business_type?: string | null;
+  designer_name?: string | null;
+  proprietor_name?: string | null;
+  project_description?: string | null;
+  solution_scope?: string | null;
   status: string;
   budget_amount?: string | number | null;
   duplicate_check_result: {
@@ -120,13 +136,82 @@ type PotentialCustomer = {
 type Customer = {
   id: string;
   name: string;
+  legal_representative?: string | null;
+  short_name?: string | null;
+  common_currency?: string | null;
+  registered_capital?: string | number | null;
+  registered_capital_currency?: string | null;
+  contact_name?: string | null;
+  contact_title?: string | null;
+  contact_phone?: string | null;
+  contact_email?: string | null;
+  contact_region?: string | null;
+  contact_detail_address?: string | null;
+  registered_region?: string | null;
+  registered_detail_address?: string | null;
+  business_license_url?: string | null;
+  owner_name?: string | null;
   cooperation_status: string;
   company_address?: string | null;
+  created_from_lead_id?: string | null;
+  created_from_registration_id?: string | null;
+  created_from_opportunity_id?: string | null;
 };
 
-type WorkspaceTab = "workbench" | "events" | "leads" | "registrations" | "opportunities" | "customers";
+type Department = {
+  id: string;
+  name: string;
+  parent_id?: string | null;
+  manager_name?: string | null;
+  status: string;
+};
+
+type Role = {
+  id: string;
+  name: string;
+  code: string;
+  description?: string | null;
+  menu_permissions: string[];
+  status: string;
+};
+
+type Employee = {
+  id: string;
+  username?: string | null;
+  name: string;
+  phone?: string | null;
+  email?: string | null;
+  department_id?: string | null;
+  department?: Department | null;
+  role_ids: string[];
+  roles: Role[];
+  status: string;
+};
+
+type SessionUser = Employee & {
+  menu_permissions: string[];
+};
+type FollowUp = {
+  id: string;
+  channel: string;
+  summary: string;
+  next_action?: string | null;
+  next_follow_up_at?: string | null;
+  created_at?: string | null;
+};
+
+type LifecycleItem = {
+  stage: string;
+  title: string;
+  status: string;
+  occurred_at?: string | null;
+  description: string;
+};
+
+type WorkspaceTab = "workbench" | "events" | "leads" | "registrations" | "opportunities" | "customers" | "employees" | "roles" | "departments";
 
 type LeadFormState = {
+  source: string;
   name: string;
   phone: string;
   company_name: string;
@@ -146,13 +231,110 @@ type EventFormState = {
   end_date: string;
 };
 
+type EventStatus = "scheduled" | "active" | "paused" | "ended";
+
+type FollowUpFormState = {
+  channel: string;
+  summary: string;
+  next_action: string;
+  next_follow_up_at: string;
+};
+
+type RegistrationFormState = {
+  project_name: string;
+  project_contact_name: string;
+  project_address: string;
+  project_detail_address: string;
+  project_contact_phone: string;
+  project_source: string;
+  business_type: string;
+  designer_name: string;
+  proprietor_name: string;
+  contractor_name: string;
+  budget_amount: string;
+  solution_scope: string;
+  project_description: string;
+};
+
+type ReviewFormState = {
+  decision: "approved" | "rejected";
+  comment: string;
+};
+
+type CustomerFormState = {
+  name: string;
+  legal_representative: string;
+  short_name: string;
+  common_currency: string;
+  registered_capital: string;
+  registered_capital_currency: string;
+  contact_name: string;
+  contact_title: string;
+  contact_phone: string;
+  contact_email: string;
+  contact_region: string;
+  contact_detail_address: string;
+  registered_region: string;
+  registered_detail_address: string;
+  business_license_url: string;
+  owner_name: string;
+};
+
+type LoginFormState = {
+  username: string;
+  password: string;
+};
+
+type EmployeeFormState = {
+  username: string;
+  password: string;
+  name: string;
+  phone: string;
+  email: string;
+  department_id: string;
+  role_ids: string[];
+  status: string;
+};
+
+type RoleFormState = {
+  name: string;
+  code: string;
+  description: string;
+  menu_permissions: string[];
+  status: string;
+};
+
+type DepartmentFormState = {
+  name: string;
+  manager_name: string;
+  parent_id: string;
+  status: string;
+};
 type AiMessage = {
   id: string;
   role: "assistant" | "user";
   content: string;
 };
 
-const menuItems: Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }> = [
+type AiQueryResult = {
+  id: string;
+  type: "lead" | "customer";
+  title: string;
+  subtitle?: string | null;
+  status?: string | null;
+  status_label?: string | null;
+  summary?: string | null;
+  amount?: number | null;
+};
+
+type AiQueryResponse = {
+  answer: string;
+  intent: Record<string, unknown>;
+  results: AiQueryResult[];
+  next_steps: string[];
+};
+
+const menuItems: Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode; group?: string }> = [
   { id: "workbench", label: "首页", icon: <HomeIcon size={18} /> },
   { id: "events", label: "展会活动管理", icon: <CalendarDays size={18} /> },
   { id: "leads", label: "线索池", icon: <Users size={18} /> },
@@ -175,24 +357,80 @@ const initialSummary: Summary = {
 };
 
 const initialLeadForm: LeadFormState = {
-  name: "张明",
-  phone: "13800138000",
-  company_name: "杭州星河置业有限公司",
-  company_address: "浙江省杭州市滨江区",
-  has_project: true,
-  project_name: "星河未来社区智能家居项目",
-  project_address: "浙江省杭州市滨江区江南大道 1888 号",
-  contractor_name: "杭州星河置业有限公司",
-  budget_amount: "860000",
+  source: "",
+  name: "",
+  phone: "",
+  company_name: "",
+  company_address: "",
+  has_project: false,
+  project_name: "",
+  project_address: "",
+  contractor_name: "",
+  budget_amount: "",
 };
 
 const initialEventForm: EventFormState = {
-  name: "2026 智能家居渠道展",
-  city: "杭州",
-  venue: "杭州国际博览中心",
+  name: "",
+  city: "",
+  venue: "",
   start_date: "",
   end_date: "",
 };
+
+const initialFollowUpForm: FollowUpFormState = {
+  channel: "phone",
+  summary: "",
+  next_action: "",
+  next_follow_up_at: "",
+};
+
+const initialRegistrationForm: RegistrationFormState = {
+  project_name: "",
+  project_contact_name: "",
+  project_address: "",
+  project_detail_address: "",
+  project_contact_phone: "",
+  project_source: "",
+  business_type: "",
+  designer_name: "",
+  proprietor_name: "",
+  contractor_name: "",
+  budget_amount: "",
+  solution_scope: "",
+  project_description: "",
+};
+
+const initialReviewForm: ReviewFormState = {
+  decision: "approved",
+  comment: "",
+};
+
+const initialCustomerForm: CustomerFormState = {
+  name: "",
+  legal_representative: "",
+  short_name: "",
+  common_currency: "CNY",
+  registered_capital: "",
+  registered_capital_currency: "CNY",
+  contact_name: "",
+  contact_title: "",
+  contact_phone: "",
+  contact_email: "",
+  contact_region: "",
+  contact_detail_address: "",
+  registered_region: "",
+  registered_detail_address: "",
+  business_license_url: "",
+  owner_name: "",
+};
+
+const leadSourceOptions = [
+  { value: "social_media", label: "公众号、抖音、小红书、YouTube等媒体平台" },
+  { value: "official_consultation", label: "官网咨询，400咨询" },
+  { value: "exhibition_retained_file", label: "展会留存文件信息" },
+  { value: "referral", label: "老客户/朋友/内部领导推荐" },
+  { value: "other", label: "其他" },
+];
 
 const opportunityStages = [
   { id: "registration_approved", label: "报备通过", probability: 20 },
@@ -235,8 +473,7 @@ function statusLabel(status: string) {
     draft: "草稿",
     submitted: "待审核",
     approved: "已通过",
-    rejected: "已驳回",
-    needs_more_info: "待补充",
+    rejected: "未通过",
     registration_approved: "报备通过",
     needs_confirmed: "需求确认",
     solution_design: "方案设计",
@@ -337,10 +574,20 @@ function registrationSlaInfo(registration: Registration) {
     }
     return { label: `审核 SLA 剩 ${daysLeft} 天`, tone: daysLeft <= 1 ? "amber" : "green" };
   }
-  if (registration.status === "needs_more_info") {
-    return { label: "3 个工作日补资料", tone: "amber" };
-  }
   return { label: "报备规则已记录", tone: "blue" };
+}
+
+function registrationStatusTone(status: string) {
+  if (status === "submitted") {
+    return "amber";
+  }
+  if (status === "rejected") {
+    return "red";
+  }
+  if (status === "approved") {
+    return "green";
+  }
+  return "blue";
 }
 
 function apiConnectionError(error: unknown) {
@@ -386,6 +633,100 @@ function leadPayload(form: LeadFormState) {
   };
 }
 
+function registrationPayload(form: RegistrationFormState) {
+  return {
+    project_name: form.project_name,
+    project_address: form.project_address,
+    contractor_name: form.contractor_name,
+    budget_amount: form.budget_amount ? Number(form.budget_amount) : null,
+    solution_scope: form.solution_scope || null,
+    project_contact_name: form.project_contact_name || null,
+    project_contact_phone: form.project_contact_phone || null,
+    project_detail_address: form.project_detail_address || null,
+    project_source: form.project_source || null,
+    business_type: form.business_type || null,
+    designer_name: form.designer_name || null,
+    proprietor_name: form.proprietor_name || null,
+    project_description: form.project_description || null,
+  };
+}
+
+function followUpPayload(form: FollowUpFormState) {
+  return {
+    channel: form.channel,
+    summary: form.summary,
+    next_action: form.next_action || null,
+    next_follow_up_at: form.next_follow_up_at ? new Date(form.next_follow_up_at).toISOString() : null,
+  };
+}
+
+function customerPayload(form: CustomerFormState) {
+  return {
+    ...form,
+    registered_capital: form.registered_capital ? Number(form.registered_capital) : 0,
+    short_name: form.short_name || null,
+    contact_email: form.contact_email || null,
+    business_license_url: form.business_license_url || null,
+  };
+}
+
+function registrationFormFromLead(lead: Lead): RegistrationFormState {
+  return {
+    ...initialRegistrationForm,
+    project_name: lead.project_name || `${lead.company_name}智能家居项目`,
+    project_contact_name: lead.contact_name,
+    project_address: lead.project_address || lead.company_address,
+    project_detail_address: lead.project_address || lead.company_address,
+    project_contact_phone: lead.contact_phone,
+    project_source: leadSourceLabel(lead),
+    contractor_name: lead.contractor_name || lead.company_name,
+    budget_amount: lead.budget_amount ? String(lead.budget_amount) : "",
+  };
+}
+
+function customerFormFromOpportunity(opportunity: Opportunity): CustomerFormState {
+  return {
+    ...initialCustomerForm,
+    name: opportunity.name,
+    short_name: opportunity.name,
+    registered_capital: opportunity.estimated_amount ? String(opportunity.estimated_amount) : "",
+  };
+}
+
+function customerFormFromCustomer(customer: Customer): CustomerFormState {
+  return {
+    name: customer.name,
+    legal_representative: customer.legal_representative ?? "",
+    short_name: customer.short_name ?? "",
+    common_currency: customer.common_currency ?? "CNY",
+    registered_capital: customer.registered_capital ? String(customer.registered_capital) : "",
+    registered_capital_currency: customer.registered_capital_currency ?? "CNY",
+    contact_name: customer.contact_name ?? "",
+    contact_title: customer.contact_title ?? "",
+    contact_phone: customer.contact_phone ?? "",
+    contact_email: customer.contact_email ?? "",
+    contact_region: customer.contact_region ?? "",
+    contact_detail_address: customer.contact_detail_address ?? customer.company_address ?? "",
+    registered_region: customer.registered_region ?? "",
+    registered_detail_address: customer.registered_detail_address ?? "",
+    business_license_url: customer.business_license_url ?? "",
+    owner_name: customer.owner_name ?? "",
+  };
+}
+
+function formatAiQueryReply(data: AiQueryResponse) {
+  const rows = data.results.slice(0, 6).map((item, index) => {
+    const typeLabel = item.type === "lead" ? "线索" : "客户";
+    const status = item.status ? ` / ${statusLabel(item.status)}` : "";
+    const summary = item.summary ? ` / ${item.summary}` : "";
+    return `${index + 1}. [${typeLabel}] ${item.title}${status}\n   ${item.subtitle || "未填写联系人"}${summary}`;
+  });
+  if (rows.length === 0) {
+    return data.answer;
+  }
+  return `${data.answer}\n\n${rows.join("\n")}`;
+}
+
 export default function Home() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("workbench");
   const [loading, setLoading] = useState(true);
@@ -401,6 +742,9 @@ export default function Home() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [manualLeadForm, setManualLeadForm] = useState<LeadFormState>(initialLeadForm);
   const [eventForm, setEventForm] = useState<EventFormState>(initialEventForm);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [workbenchEventModalOpen, setWorkbenchEventModalOpen] = useState(false);
+  const [workbenchLeadModalOpen, setWorkbenchLeadModalOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(true);
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiMessages, setAiMessages] = useState<AiMessage[]>([
@@ -415,14 +759,13 @@ export default function Home() {
     () => leads.filter((lead) => lead.ai_status === "project_identified" || lead.has_project),
     [leads],
   );
-  const pendingRegistrations = registrations.filter((item) => item.status === "submitted");
-  const openOpportunities = opportunities.filter((item) => !item.customer_id);
+  const workbenchRegistrations = registrations;
+  const workbenchOpportunities = opportunities;
 
   async function refresh() {
     setLoading(true);
     setError(null);
     try {
-      await request<{ default_event_id: string | null }>("/api/v1/dev/seed", { method: "POST" });
       const [summaryData, eventData, leadData, registrationData, opportunityData, potentialData, customerData] =
         await Promise.all([
           request<Summary>("/api/v1/dashboards/mvp-summary"),
@@ -462,6 +805,7 @@ export default function Home() {
           ...eventForm,
           start_date: eventForm.start_date || null,
           end_date: eventForm.end_date || null,
+          status: "scheduled",
           qr_code_id: `expo-${Date.now()}`,
         }),
       });
@@ -469,6 +813,84 @@ export default function Home() {
       await refresh();
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : "新增展会失败");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function updateEvent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingEventId) {
+      await createEvent(event);
+      return;
+    }
+    setSaving("event");
+    setError(null);
+    try {
+      await request<EventRow>(`/api/v1/exhibition-events/${editingEventId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          ...eventForm,
+          start_date: eventForm.start_date || null,
+          end_date: eventForm.end_date || null,
+        }),
+      });
+      setEditingEventId(null);
+      setEventForm(initialEventForm);
+      await refresh();
+    } catch (nextError) {
+      setError(nextError instanceof Error ? nextError.message : "更新展会失败");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  function editEvent(event: EventRow) {
+    setEditingEventId(event.id);
+    setEventForm({
+      name: event.name,
+      city: event.city ?? "",
+      venue: event.venue ?? "",
+      start_date: event.start_date ?? "",
+      end_date: event.end_date ?? "",
+    });
+  }
+
+  function cancelEditEvent() {
+    setEditingEventId(null);
+    setEventForm(initialEventForm);
+  }
+
+  async function changeEventStatus(event: EventRow, status: EventStatus) {
+    setSaving(`event-status-${event.id}`);
+    setError(null);
+    try {
+      await request<EventRow>(`/api/v1/exhibition-events/${event.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      await refresh();
+    } catch (nextError) {
+      setError(nextError instanceof Error ? nextError.message : "更新展会状态失败");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function deleteEvent(event: EventRow) {
+    if (!window.confirm(`确定删除展会「${event.name}」吗？`)) {
+      return;
+    }
+    setSaving(`event-delete-${event.id}`);
+    setError(null);
+    try {
+      await request(`/api/v1/exhibition-events/${event.id}`, { method: "DELETE" });
+      if (editingEventId === event.id) {
+        cancelEditEvent();
+      }
+      await refresh();
+    } catch (nextError) {
+      setError(nextError instanceof Error ? nextError.message : "删除展会失败");
     } finally {
       setSaving(null);
     }
@@ -492,23 +914,52 @@ export default function Home() {
     }
   }
 
+  async function updateLead(leadId: string, form: LeadFormState) {
+    setSaving(`lead-edit-${leadId}`);
+    setError(null);
+    try {
+      await request<Lead>(`/api/v1/leads/${leadId}`, {
+        method: "PATCH",
+        body: JSON.stringify(leadPayload(form)),
+      });
+      setManualLeadForm(initialLeadForm);
+      await refresh();
+    } catch (nextError) {
+      setError(nextError instanceof Error ? nextError.message : "编辑线索失败");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function deleteLead(lead: Lead) {
+    if (!window.confirm(`确定删除线索「${lead.company_name}」吗？`)) {
+      return;
+    }
+    setSaving(`lead-delete-${lead.id}`);
+    setError(null);
+    try {
+      await request(`/api/v1/leads/${lead.id}`, { method: "DELETE" });
+      await refresh();
+    } catch (nextError) {
+      setError(nextError instanceof Error ? nextError.message : "删除线索失败");
+    } finally {
+      setSaving(null);
+    }
+  }
+
   async function copyScanUrl(eventId: string) {
     await navigator.clipboard.writeText(scanUrlFor(eventId));
     setCopiedId(eventId);
     window.setTimeout(() => setCopiedId(null), 1600);
   }
 
-  async function createFollowUp(lead: Lead) {
+  async function createFollowUp(lead: Lead, form: FollowUpFormState) {
     setSaving(`follow-${lead.id}`);
     setError(null);
     try {
       await request(`/api/v1/leads/${lead.id}/follow-ups`, {
         method: "POST",
-        body: JSON.stringify({
-          channel: "phone",
-          summary: `${lead.contact_name} 已确认项目线索，继续补齐方案和报备材料。`,
-          next_action: "准备项目报备",
-        }),
+        body: JSON.stringify(followUpPayload(form)),
       });
       await refresh();
     } catch (nextError) {
@@ -518,19 +969,13 @@ export default function Home() {
     }
   }
 
-  async function createRegistration(lead: Lead) {
+  async function createRegistration(lead: Lead, form: RegistrationFormState) {
     setSaving(`registration-${lead.id}`);
     setError(null);
     try {
       const registration = await request<Registration>(`/api/v1/leads/${lead.id}/project-registrations`, {
         method: "POST",
-        body: JSON.stringify({
-          project_name: lead.project_name || `${lead.company_name}智能家居项目`,
-          project_address: lead.project_address || lead.company_address,
-          contractor_name: lead.contractor_name || lead.company_name,
-          budget_amount: Number(lead.budget_amount ?? 0),
-          solution_scope: "全屋智能控制、照明、窗帘、安防、能源管理",
-        }),
+        body: JSON.stringify(registrationPayload(form)),
       });
       await request(`/api/v1/project-registrations/${registration.id}/submit`, { method: "POST" });
       await refresh();
@@ -542,19 +987,19 @@ export default function Home() {
     }
   }
 
-  async function reviewRegistration(registration: Registration, decision: "approved" | "rejected") {
+  async function reviewRegistration(registration: Registration, form: ReviewFormState) {
     setSaving(`review-${registration.id}`);
     setError(null);
     try {
       await request(`/api/v1/project-registrations/${registration.id}/review`, {
         method: "POST",
         body: JSON.stringify({
-          decision,
-          comment: decision === "approved" ? "项目唯一，允许进入方案确认。" : "区域内已有相似报备，转潜客维护。",
+          decision: form.decision,
+          comment: form.comment || (form.decision === "approved" ? "项目唯一，允许进入方案确认。" : "区域内已有相似报备，转潜客维护。"),
         }),
       });
       await refresh();
-      setActiveTab(decision === "approved" ? "opportunities" : "customers");
+      setActiveTab(form.decision === "approved" ? "opportunities" : "customers");
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : "审核失败");
     } finally {
@@ -562,15 +1007,34 @@ export default function Home() {
     }
   }
 
-  async function convertToCustomer(opportunity: Opportunity) {
+  async function convertToCustomer(opportunity: Opportunity, form: CustomerFormState) {
     setSaving(`customer-${opportunity.id}`);
     setError(null);
     try {
-      await request(`/api/v1/opportunities/${opportunity.id}/convert-to-customer`, { method: "POST" });
+      await request(`/api/v1/opportunities/${opportunity.id}/convert-to-customer`, {
+        method: "POST",
+        body: JSON.stringify(customerPayload(form)),
+      });
       await refresh();
       setActiveTab("customers");
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : "转客户失败");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function updateCustomer(customer: Customer, form: CustomerFormState) {
+    setSaving(`customer-edit-${customer.id}`);
+    setError(null);
+    try {
+      await request(`/api/v1/customers/${customer.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(customerPayload(form)),
+      });
+      await refresh();
+    } catch (nextError) {
+      setError(nextError instanceof Error ? nextError.message : "更新客户失败");
     } finally {
       setSaving(null);
     }
@@ -598,11 +1062,13 @@ export default function Home() {
 
   const aiAdvice = [
     urgentLeads.length > 0 ? `${urgentLeads.length} 条线索已具备项目特征，建议优先报备。` : "暂无高优先级项目线索。",
-    pendingRegistrations.length > 0 ? `${pendingRegistrations.length} 个报备等待销售管理部审核。` : "报备审核队列为空。",
-    openOpportunities.length > 0 ? `${openOpportunities.length} 个商机可推进合同准备。` : "暂无待推进商机。",
+    workbenchRegistrations.length > 0 ? `项目管理列表当前有 ${workbenchRegistrations.length} 个报备。` : "项目管理列表为空。",
+    workbenchOpportunities.length > 0 ? `商机池列表当前有 ${workbenchOpportunities.length} 个商机。` : "商机池列表为空。",
   ];
+  const activeMenu = menuItems.find((item) => item.id === activeTab);
+  const isWorkbench = activeTab === "workbench";
 
-  function sendAiMessage(event?: FormEvent<HTMLFormElement>, suggestedPrompt?: string) {
+  async function sendAiMessage(event?: FormEvent<HTMLFormElement>, suggestedPrompt?: string) {
     event?.preventDefault();
     const nextPrompt = (suggestedPrompt ?? aiPrompt).trim();
     if (!nextPrompt) {
@@ -614,50 +1080,59 @@ export default function Home() {
       role: "user",
       content: nextPrompt,
     };
-    const assistantMessage: AiMessage = {
-      id: `assistant-${Date.now()}`,
-      role: "assistant",
-      content: "已收到。当前先保留为前端占位回复，后续接入大模型后会在这里返回真实分析、建议和可执行动作。",
-    };
-
-    setAiMessages((messages) => [...messages, userMessage, assistantMessage]);
+    setAiMessages((messages) => [...messages, userMessage]);
     setAiPrompt("");
     setAiOpen(true);
+    try {
+      const data = await request<AiQueryResponse>("/api/v1/ai/query", {
+        method: "POST",
+        body: JSON.stringify({ query: nextPrompt }),
+      });
+      const assistantMessage: AiMessage = {
+        id: `assistant-${Date.now()}`,
+        role: "assistant",
+        content: formatAiQueryReply(data),
+      };
+      setAiMessages((messages) => [...messages, assistantMessage]);
+    } catch (nextError) {
+      const assistantMessage: AiMessage = {
+        id: `assistant-${Date.now()}`,
+        role: "assistant",
+        content: nextError instanceof Error ? nextError.message : "AI 查询失败，请稍后再试。",
+      };
+      setAiMessages((messages) => [...messages, assistantMessage]);
+    }
   }
 
   return (
     <main className="app-layout">
       <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
       <section className="shell">
-        <header className="topbar">
+        {isWorkbench ? (
+          <header className="topbar">
         <div>
           <p className="eyebrow">智能家居行业</p>
           <h1>AI CRM 工作台</h1>
         </div>
-        <div className="top-actions">
-          <button className="secondary-action" type="button" onClick={() => setAiOpen(true)} aria-expanded={aiOpen}>
-            <Sparkles size={16} />
-            AI 助手
-          </button>
-          <button className="icon-button" onClick={refresh} disabled={loading} title="刷新数据">
-            {loading ? <Loader2 className="spin" size={18} /> : <RefreshCw size={18} />}
-          </button>
-        </div>
-        </header>
+          </header>
+        ) : null}
 
         {error ? <div className="notice error">{error}</div> : null}
 
       <div className={aiOpen ? "workspace" : "workspace ai-collapsed"}>
         <section className="primary-panel">
+          {!isWorkbench ? <PageBreadcrumb title={activeMenu?.label ?? ""} /> : null}
           {activeTab === "workbench" ? (
             <Workbench
               urgentLeads={urgentLeads}
-              pendingRegistrations={pendingRegistrations}
-              openOpportunities={openOpportunities}
+              registrations={workbenchRegistrations}
+              opportunities={workbenchOpportunities}
               saving={saving}
               createFollowUp={createFollowUp}
               createRegistration={createRegistration}
               setActiveTab={setActiveTab}
+              openEventModal={() => setWorkbenchEventModalOpen(true)}
+              openLeadModal={() => setWorkbenchLeadModalOpen(true)}
             />
           ) : null}
 
@@ -668,7 +1143,12 @@ export default function Home() {
               setForm={setEventForm}
               saving={saving}
               copiedId={copiedId}
-              createEvent={createEvent}
+              editingEventId={editingEventId}
+              onSubmitEvent={editingEventId ? updateEvent : createEvent}
+              editEvent={editEvent}
+              cancelEditEvent={cancelEditEvent}
+              changeEventStatus={changeEventStatus}
+              deleteEvent={deleteEvent}
               copyScanUrl={copyScanUrl}
             />
           ) : null}
@@ -676,10 +1156,13 @@ export default function Home() {
           {activeTab === "leads" ? (
             <LeadList
               leads={leads}
+              events={events}
               form={manualLeadForm}
               setForm={setManualLeadForm}
               saving={saving}
               createManualLead={createManualLead}
+              updateLead={updateLead}
+              deleteLead={deleteLead}
               createFollowUp={createFollowUp}
               createRegistration={createRegistration}
             />
@@ -703,7 +1186,7 @@ export default function Home() {
           ) : null}
 
           {activeTab === "customers" ? (
-            <CustomerList customers={customers} potentialCustomers={potentialCustomers} />
+            <CustomerList customers={customers} potentialCustomers={potentialCustomers} saving={saving} updateCustomer={updateCustomer} />
           ) : null}
         </section>
 
@@ -725,6 +1208,45 @@ export default function Home() {
           </button>
         ) : null}
       </section>
+      {workbenchEventModalOpen ? (
+        <Modal title="新增展会" onClose={() => setWorkbenchEventModalOpen(false)}>
+          <form
+            className="modal-form"
+            onSubmit={async (event) => {
+              await createEvent(event);
+              setWorkbenchEventModalOpen(false);
+            }}
+          >
+            <Field label="展会名称" required value={eventForm.name} onChange={(name) => setEventForm({ ...eventForm, name })} />
+            <Field label="城市" value={eventForm.city} onChange={(city) => setEventForm({ ...eventForm, city })} />
+            <Field label="场馆" value={eventForm.venue} onChange={(venue) => setEventForm({ ...eventForm, venue })} />
+            <Field label="开始日期" required type="date" value={eventForm.start_date} onChange={(start_date) => setEventForm({ ...eventForm, start_date })} />
+            <Field label="结束日期" required type="date" value={eventForm.end_date} onChange={(end_date) => setEventForm({ ...eventForm, end_date })} />
+            <div className="modal-actions">
+              <button className="secondary-action" type="button" onClick={() => setWorkbenchEventModalOpen(false)}>
+                取消
+              </button>
+              <button className="primary-action" type="submit" disabled={saving === "event"}>
+                {saving === "event" ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
+                提交
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+      {workbenchLeadModalOpen ? (
+        <Modal title="新增线索" onClose={() => setWorkbenchLeadModalOpen(false)}>
+          <LeadForm
+            form={manualLeadForm}
+            setForm={setManualLeadForm}
+            saving={saving === "manual-lead"}
+            onSubmit={async (event) => {
+              await createManualLead(event);
+              setWorkbenchLeadModalOpen(false);
+            }}
+          />
+        </Modal>
+      ) : null}
     </main>
   );
 }
@@ -741,13 +1263,13 @@ function AiChatPanel({
   prompt: string;
   suggestions: string[];
   onPromptChange: (value: string) => void;
-  onSubmit: (event?: FormEvent<HTMLFormElement>, suggestedPrompt?: string) => void;
+  onSubmit: (event?: FormEvent<HTMLFormElement>, suggestedPrompt?: string) => void | Promise<void>;
   onClose: () => void;
 }) {
   const quickPrompts = [
-    "总结当前最需要跟进的线索",
-    "帮我生成客户跟进话术",
-    "解释项目报备查重规则",
+    "查询有项目的线索",
+    "查询杭州客户",
+    "线索和客户各有多少",
   ];
 
   return (
@@ -805,6 +1327,87 @@ function AiChatPanel({
       </form>
     </aside>
   );
+}
+
+function PageBreadcrumb({ title }: { title: string }) {
+  return (
+    <div className="page-breadcrumb">
+      <span>CRM SFA</span>
+      <ChevronRight size={14} />
+      <strong>{title}</strong>
+    </div>
+  );
+}
+
+function Modal({
+  title,
+  children,
+  onClose,
+}: {
+  title: string;
+  children: React.ReactNode;
+  onClose: () => void;
+}) {
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="modal-panel">
+        <div className="modal-header">
+          <h2>{title}</h2>
+          <button className="icon-button" type="button" onClick={onClose} aria-label="关闭">
+            <X size={18} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Pagination({
+  page,
+  total,
+  pageSize,
+  onPageChange,
+}: {
+  page: number;
+  total: number;
+  pageSize: number;
+  onPageChange: (page: number) => void;
+}) {
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(page, pageCount);
+  return (
+    <div className="pagination">
+      <span>第 {safePage} / {pageCount} 页，共 {total} 条</span>
+      <button type="button" disabled={safePage <= 1} onClick={() => onPageChange(safePage - 1)}>
+        上一页
+      </button>
+      <button type="button" disabled={safePage >= pageCount} onClick={() => onPageChange(safePage + 1)}>
+        下一页
+      </button>
+    </div>
+  );
+}
+
+function MoreActions({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="more-actions">
+      <button type="button" onClick={() => setOpen((value) => !value)} aria-label="更多操作">
+        ...
+      </button>
+      {open ? <div className="more-actions-menu">{children}</div> : null}
+    </div>
+  );
+}
+
+function leadSourceLabel(lead: Lead, events: EventRow[] = []) {
+  const source = leadSourceOptions.find((item) => item.value === lead.source)?.label ?? lead.source;
+  if (lead.source === "exhibition_retained_file" && lead.exhibition_event_id) {
+    const event = events.find((item) => item.id === lead.exhibition_event_id);
+    return event ? `${source} / ${event.name}` : `${source} / ${lead.exhibition_event_id}`;
+  }
+  return source || "未填写";
 }
 
 function Sidebar({
@@ -867,39 +1470,66 @@ function Metric({
 
 function Workbench({
   urgentLeads,
-  pendingRegistrations,
-  openOpportunities,
+  registrations,
+  opportunities,
   saving,
   createFollowUp,
   createRegistration,
   setActiveTab,
+  openEventModal,
+  openLeadModal,
 }: {
   urgentLeads: Lead[];
-  pendingRegistrations: Registration[];
-  openOpportunities: Opportunity[];
+  registrations: Registration[];
+  opportunities: Opportunity[];
   saving: string | null;
-  createFollowUp: (lead: Lead) => Promise<void>;
-  createRegistration: (lead: Lead) => Promise<void>;
+  createFollowUp: (lead: Lead, form: FollowUpFormState) => Promise<void>;
+  createRegistration: (lead: Lead, form: RegistrationFormState) => Promise<void>;
   setActiveTab: (tab: WorkspaceTab) => void;
+  openEventModal: () => void;
+  openLeadModal: () => void;
 }) {
   return (
     <>
       <div className="quick-actions">
-        <button type="button" onClick={() => setActiveTab("events")}>
+        <button type="button" onClick={openEventModal}>
           <CalendarDays size={16} />
           新增展会
         </button>
-        <button type="button" onClick={() => setActiveTab("leads")}>
+        <button type="button" onClick={openLeadModal}>
           <Plus size={16} />
           新增线索
-        </button>
-        <button type="button" disabled>
-          <Sparkles size={16} />
-          AI 助手
         </button>
       </div>
 
       <PrdRuleStrip />
+
+      <div className="workbench-grid">
+        <SummaryQueue
+          icon={<Users size={18} />}
+          title="线索池"
+          description="待跟进与可报备线索"
+          count={urgentLeads.length}
+          tone="blue"
+          onOpen={() => setActiveTab("leads")}
+        />
+        <SummaryQueue
+          icon={<BriefcaseBusiness size={18} />}
+          title="项目管理"
+          description="项目报备与审核"
+          count={registrations.length}
+          tone="green"
+          onOpen={() => setActiveTab("registrations")}
+        />
+        <SummaryQueue
+          icon={<BadgeCheck size={18} />}
+          title="商机池"
+          description="推进阶段与转客户"
+          count={opportunities.length}
+          tone="amber"
+          onOpen={() => setActiveTab("opportunities")}
+        />
+      </div>
 
       <div className="section-title">
         <h2>优先跟进</h2>
@@ -911,20 +1541,33 @@ function Workbench({
         createFollowUp={createFollowUp}
         createRegistration={createRegistration}
       />
-
-      <div className="workbench-grid">
-        <SummaryQueue title="待审核报备" count={pendingRegistrations.length} onOpen={() => setActiveTab("registrations")} />
-        <SummaryQueue title="待推进商机" count={openOpportunities.length} onOpen={() => setActiveTab("opportunities")} />
-      </div>
     </>
   );
 }
 
-function SummaryQueue({ title, count, onOpen }: { title: string; count: number; onOpen: () => void }) {
+function SummaryQueue({
+  icon,
+  title,
+  description,
+  count,
+  tone,
+  onOpen,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  description: string;
+  count: number;
+  tone: "blue" | "green" | "amber";
+  onOpen: () => void;
+}) {
   return (
-    <button type="button" className="summary-queue" onClick={onOpen}>
-      <span>{title}</span>
-      <strong>{count}</strong>
+    <button type="button" className={`summary-queue ${tone}`} onClick={onOpen}>
+      <span className="summary-icon">{icon}</span>
+      <span className="summary-copy">
+        <strong>{title}</strong>
+        <small>{description}</small>
+      </span>
+      <b>{count}</b>
     </button>
   );
 }
@@ -951,7 +1594,12 @@ function EventManager({
   setForm,
   saving,
   copiedId,
-  createEvent,
+  editingEventId,
+  onSubmitEvent,
+  editEvent,
+  cancelEditEvent,
+  changeEventStatus,
+  deleteEvent,
   copyScanUrl,
 }: {
   events: EventRow[];
@@ -959,103 +1607,514 @@ function EventManager({
   setForm: (value: EventFormState) => void;
   saving: string | null;
   copiedId: string | null;
-  createEvent: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+  editingEventId: string | null;
+  onSubmitEvent: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+  editEvent: (event: EventRow) => void;
+  cancelEditEvent: () => void;
+  changeEventStatus: (event: EventRow, status: EventStatus) => Promise<void>;
+  deleteEvent: (event: EventRow) => Promise<void>;
   copyScanUrl: (eventId: string) => Promise<void>;
 }) {
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | EventStatus | "not_started" | "ongoing">("all");
+  const [modalOpen, setModalOpen] = useState(false);
+  const [page, setPage] = useState(1);
+  const filteredEvents = events.filter((event) => {
+    const status = effectiveEventStatus(event);
+    const keyword = query.trim().toLowerCase();
+    const matchesKeyword =
+      !keyword ||
+      [event.name, event.city, event.venue].some((value) => (value ?? "").toLowerCase().includes(keyword));
+    const matchesStatus = statusFilter === "all" || status === statusFilter || event.status === statusFilter;
+    return matchesKeyword && matchesStatus;
+  });
+  const pageSize = 8;
+  const pagedEvents = filteredEvents.slice((page - 1) * pageSize, page * pageSize);
+
+  useEffect(() => {
+    if (editingEventId) {
+      setModalOpen(true);
+    }
+  }, [editingEventId]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, statusFilter, events.length]);
+
   return (
     <>
-      <div className="section-title">
-        <h2>展会活动管理</h2>
-        <span>{events.length} 个</span>
+      <div className="list-filter-panel">
+        <div className="event-toolbar-actions">
+          <label className="field compact-field">
+            <span>查询</span>
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="展会名称 / 城市 / 场馆" />
+          </label>
+          <label className="field compact-field">
+            <span>状态</span>
+            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}>
+              <option value="all">全部</option>
+              <option value="not_started">未开始</option>
+              <option value="ongoing">进行中</option>
+              <option value="paused">已暂停</option>
+              <option value="ended">已结束</option>
+            </select>
+          </label>
+          <div className="filter-buttons">
+            <button className="secondary-action" type="button" onClick={() => {
+              setQuery("");
+              setStatusFilter("all");
+            }}>
+              重置
+            </button>
+            <button className="primary-action" type="button">
+              查询
+            </button>
+          </div>
+        </div>
       </div>
-      <form className="event-form" onSubmit={createEvent}>
-        <Field label="展会名称" value={form.name} onChange={(name) => setForm({ ...form, name })} />
-        <Field label="城市" value={form.city} onChange={(city) => setForm({ ...form, city })} />
-        <Field label="场馆" value={form.venue} onChange={(venue) => setForm({ ...form, venue })} />
-        <Field label="开始日期" type="date" value={form.start_date} onChange={(start_date) => setForm({ ...form, start_date })} />
-        <Field label="结束日期" type="date" value={form.end_date} onChange={(end_date) => setForm({ ...form, end_date })} />
-        <button className="primary-action" type="submit" disabled={saving === "event"}>
-          {saving === "event" ? <Loader2 className="spin" size={16} /> : <Plus size={16} />}
-          新增展会
-        </button>
-      </form>
 
-      <div className="event-grid">
-        {events.length === 0 ? (
+      {modalOpen ? (
+        <Modal title={editingEventId ? "编辑展会" : "新增展会"} onClose={() => {
+          setModalOpen(false);
+          cancelEditEvent();
+        }}>
+          <form
+            className="modal-form"
+            onSubmit={async (event) => {
+              await onSubmitEvent(event);
+              setModalOpen(false);
+            }}
+          >
+            <Field label="展会名称" required value={form.name} onChange={(name) => setForm({ ...form, name })} />
+            <Field label="城市" value={form.city} onChange={(city) => setForm({ ...form, city })} />
+            <Field label="场馆" value={form.venue} onChange={(venue) => setForm({ ...form, venue })} />
+            <Field label="开始日期" required type="date" value={form.start_date} onChange={(start_date) => setForm({ ...form, start_date })} />
+            <Field label="结束日期" required type="date" value={form.end_date} onChange={(end_date) => setForm({ ...form, end_date })} />
+            <div className="modal-actions">
+              <button className="secondary-action" type="button" onClick={() => {
+                setModalOpen(false);
+                cancelEditEvent();
+              }}>
+                取消
+              </button>
+              <button className="primary-action" type="submit" disabled={saving === "event"}>
+                {saving === "event" ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
+                提交
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+
+      <div className="table-summary">
+        <div className="list-heading-actions">
+          <button
+            className="primary-action"
+            type="button"
+            onClick={() => {
+              cancelEditEvent();
+              setModalOpen(true);
+            }}
+          >
+            <Plus size={16} />
+            新增展会
+          </button>
+          <span>共 {events.length} 个活动</span>
+        </div>
+        <span>当前显示 {filteredEvents.length} 个</span>
+      </div>
+
+      <div className="event-table-wrap">
+        {pagedEvents.length === 0 ? (
           <EmptyState text="暂无展会活动" />
         ) : (
-          events.map((event) => {
-            const scanUrl = scanUrlFor(event.id);
-            return (
-              <article className="event-card" key={event.id}>
-                <div className="event-info">
-                  <div className="record-title">
-                    <h3>{event.name}</h3>
-                    <span className="badge blue">H5 收集</span>
-                  </div>
-                  <p>{[event.city, event.venue].filter(Boolean).join(" · ") || "未填写地点"}</p>
-                  <p>{[event.start_date, event.end_date].filter(Boolean).join(" 至 ") || "未填写日期"}</p>
-                  <div className="scan-link">
-                    <code>{scanUrl}</code>
-                  </div>
-                  <div className="record-actions">
-                    <button type="button" onClick={() => copyScanUrl(event.id)}>
-                      <Copy size={15} />
-                      {copiedId === event.id ? "已复制" : "复制链接"}
-                    </button>
-                    <Link className="link-button" href={`/scan/${event.id}`} target="_blank">
-                      <ExternalLink size={15} />
-                      打开 H5
-                    </Link>
-                  </div>
-                </div>
-                <div className="qr-box">
-                  <QrSvg value={scanUrl} label={`${event.name} 二维码`} />
-                </div>
-              </article>
-            );
-          })
+          <table className="event-table">
+            <thead>
+              <tr>
+                <th>展会活动</th>
+                <th>状态</th>
+                <th>时间</th>
+                <th>H5 收集地址</th>
+                <th>二维码</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pagedEvents.map((event) => {
+                const scanUrl = scanUrlFor(event.id);
+                const status = effectiveEventStatus(event);
+                return (
+                  <tr key={event.id}>
+                    <td>
+                      <strong>{event.name}</strong>
+                      <span>{[event.city, event.venue].filter(Boolean).join(" · ") || "未填写地点"}</span>
+                    </td>
+                    <td>
+                      <span className={`status-pill ${eventStatusTone(status)}`}>{eventStatusLabel(status)}</span>
+                    </td>
+                    <td>{eventDateRange(event)}</td>
+                    <td>
+                      <code className="event-url">{scanUrl}</code>
+                    </td>
+                    <td>
+                      <div className="event-qr-mini">
+                        <QrSvg value={scanUrl} label={`${event.name} 二维码`} />
+                      </div>
+                    </td>
+                    <td>
+                      <div className="table-actions align-right">
+                        <Link className="icon-text-button" href={`/scan/${event.id}`} target="_blank">
+                          <Eye size={14} />
+                          查看
+                        </Link>
+                        <button type="button" onClick={() => editEvent(event)}>
+                          <Edit3 size={14} />
+                          编辑
+                        </button>
+                        <button type="button" onClick={() => copyScanUrl(event.id)}>
+                          <Copy size={14} />
+                          {copiedId === event.id ? "已复制" : "复制"}
+                        </button>
+                        <MoreActions>
+                          {event.status === "paused" ? (
+                            <button type="button" onClick={() => changeEventStatus(event, "active")}>
+                              重启
+                            </button>
+                          ) : (
+                            <button type="button" onClick={() => changeEventStatus(event, "paused")}>
+                              暂停
+                            </button>
+                          )}
+                          <button type="button" onClick={() => changeEventStatus(event, "ended")}>
+                            结束
+                          </button>
+                          <button className="danger" type="button" onClick={() => deleteEvent(event)}>
+                            删除
+                          </button>
+                        </MoreActions>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         )}
       </div>
+      <Pagination page={page} total={filteredEvents.length} pageSize={pageSize} onPageChange={setPage} />
     </>
   );
 }
 
+function effectiveEventStatus(event: EventRow): "not_started" | "ongoing" | "paused" | "ended" {
+  if (event.status === "paused" || event.status === "ended" || event.status === "active") {
+    return event.status === "active" ? "ongoing" : event.status;
+  }
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const start = event.start_date ? new Date(event.start_date) : null;
+  const end = event.end_date ? new Date(event.end_date) : null;
+  start?.setHours(0, 0, 0, 0);
+  end?.setHours(0, 0, 0, 0);
+  if (start && today < start) {
+    return "not_started";
+  }
+  if (end && today > end) {
+    return "ended";
+  }
+  if (start || end) {
+    return "ongoing";
+  }
+  return "not_started";
+}
+
+function eventStatusLabel(status: ReturnType<typeof effectiveEventStatus>) {
+  const labels = {
+    not_started: "未开始",
+    ongoing: "进行中",
+    paused: "已暂停",
+    ended: "已结束",
+  };
+  return labels[status];
+}
+
+function eventStatusTone(status: ReturnType<typeof effectiveEventStatus>) {
+  const tones = {
+    not_started: "blue",
+    ongoing: "green",
+    paused: "amber",
+    ended: "red",
+  };
+  return tones[status];
+}
+
+function eventDateRange(event: EventRow) {
+  if (!event.start_date && !event.end_date) {
+    return "未填写日期";
+  }
+  return [event.start_date ?? "未填写开始", event.end_date ?? "未填写结束"].join(" 至 ");
+}
+
 function LeadList({
   leads,
+  events,
   form,
   setForm,
   saving,
   createManualLead,
+  updateLead,
+  deleteLead,
   createFollowUp,
   createRegistration,
 }: {
   leads: Lead[];
+  events: EventRow[];
   form: LeadFormState;
   setForm: (value: LeadFormState) => void;
   saving: string | null;
   createManualLead: (event: FormEvent<HTMLFormElement>) => Promise<void>;
-  createFollowUp: (lead: Lead) => Promise<void>;
-  createRegistration: (lead: Lead) => Promise<void>;
+  updateLead: (leadId: string, form: LeadFormState) => Promise<void>;
+  deleteLead: (lead: Lead) => Promise<void>;
+  createFollowUp: (lead: Lead, form: FollowUpFormState) => Promise<void>;
+  createRegistration: (lead: Lead, form: RegistrationFormState) => Promise<void>;
 }) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingLead, setEditingLead] = useState<Lead | null>(null);
+  const [viewingLead, setViewingLead] = useState<Lead | null>(null);
+  const [followUpLead, setFollowUpLead] = useState<Lead | null>(null);
+  const [registrationLead, setRegistrationLead] = useState<Lead | null>(null);
+  const [followUpForm, setFollowUpForm] = useState<FollowUpFormState>(initialFollowUpForm);
+  const [registrationForm, setRegistrationForm] = useState<RegistrationFormState>(initialRegistrationForm);
+  const [leadFollowUps, setLeadFollowUps] = useState<FollowUp[]>([]);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const filteredLeads = leads.filter((lead) => {
+    const keyword = query.trim().toLowerCase();
+    const matchesKeyword =
+      !keyword ||
+      [lead.company_name, lead.contact_name, lead.contact_phone, lead.project_name]
+        .some((value) => (value ?? "").toLowerCase().includes(keyword));
+    const matchesStatus = statusFilter === "all" || lead.ai_status === statusFilter || lead.manual_status === statusFilter;
+    return matchesKeyword && matchesStatus;
+  });
+  const pageSize = 8;
+  const pagedLeads = filteredLeads.slice((page - 1) * pageSize, page * pageSize);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, statusFilter, leads.length]);
+
+  function closeLeadModal() {
+    setModalOpen(false);
+    setEditingLead(null);
+    setForm(initialLeadForm);
+  }
+
+  function openEditLead(lead: Lead) {
+    setEditingLead(lead);
+    setForm({
+      source: lead.source || "",
+      name: lead.contact_name,
+      phone: lead.contact_phone,
+      company_name: lead.company_name,
+      company_address: lead.company_address,
+      has_project: lead.has_project,
+      project_name: lead.project_name ?? "",
+      project_address: lead.project_address ?? "",
+      contractor_name: lead.contractor_name ?? "",
+      budget_amount: lead.budget_amount ? String(lead.budget_amount) : "",
+    });
+    setModalOpen(true);
+  }
+
+  async function openLeadDetail(lead: Lead) {
+    setViewingLead(lead);
+    try {
+      const rows = await request<FollowUp[]>(`/api/v1/leads/${lead.id}/follow-ups`);
+      setLeadFollowUps(rows);
+    } catch {
+      setLeadFollowUps([]);
+    }
+  }
+
+  function openFollowUp(lead: Lead) {
+    setFollowUpLead(lead);
+    setFollowUpForm(initialFollowUpForm);
+  }
+
+  function openRegistration(lead: Lead) {
+    setRegistrationLead(lead);
+    setRegistrationForm(registrationFormFromLead(lead));
+  }
+
   return (
     <>
-      <div className="section-title">
-        <h2>手动新增线索</h2>
-        <span>线索池</span>
+      <div className="list-filter-panel">
+        <div className="event-toolbar-actions">
+          <label className="field compact-field">
+            <span>查询</span>
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="客户 / 联系人 / 电话 / 项目" />
+          </label>
+          <label className="field compact-field">
+            <span>状态</span>
+            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+              <option value="all">全部</option>
+              <option value="new">新线索</option>
+              <option value="project_identified">识别到项目</option>
+              <option value="converted_to_opportunity">已转商机</option>
+              <option value="potential_customer">潜在客户</option>
+            </select>
+          </label>
+          <div className="filter-buttons">
+            <button className="secondary-action" type="button" onClick={() => {
+              setQuery("");
+              setStatusFilter("all");
+            }}>
+              重置
+            </button>
+            <button className="primary-action" type="button">
+              查询
+            </button>
+          </div>
+        </div>
       </div>
-      <LeadForm form={form} setForm={setForm} saving={saving === "manual-lead"} onSubmit={createManualLead} />
 
-      <div className="section-title compact">
-        <h2>我的线索</h2>
-        <span>{leads.length} 条</span>
+      {modalOpen ? (
+        <Modal title={editingLead ? "编辑线索" : "新增线索"} onClose={closeLeadModal}>
+          <LeadForm
+            form={form}
+            setForm={setForm}
+            saving={saving === "manual-lead" || saving === `lead-edit-${editingLead?.id}`}
+            onSubmit={async (event) => {
+              if (editingLead) {
+                event.preventDefault();
+                await updateLead(editingLead.id, form);
+              } else {
+                await createManualLead(event);
+              }
+              closeLeadModal();
+            }}
+          />
+        </Modal>
+      ) : null}
+
+      {viewingLead ? (
+        <Modal title="查看线索" onClose={() => setViewingLead(null)}>
+          <LeadDetail lead={viewingLead} events={events} followUps={leadFollowUps} />
+        </Modal>
+      ) : null}
+
+      {followUpLead ? (
+        <Modal title="填写跟进记录" onClose={() => setFollowUpLead(null)}>
+          <FollowUpForm
+            form={followUpForm}
+            setForm={setFollowUpForm}
+            saving={saving === `follow-${followUpLead.id}`}
+            onSubmit={async (event) => {
+              event.preventDefault();
+              await createFollowUp(followUpLead, followUpForm);
+              setFollowUpLead(null);
+            }}
+          />
+        </Modal>
+      ) : null}
+
+      {registrationLead ? (
+        <Modal title="项目报备" onClose={() => setRegistrationLead(null)}>
+          <ProjectRegistrationForm
+            form={registrationForm}
+            setForm={setRegistrationForm}
+            saving={saving === `registration-${registrationLead.id}`}
+            onSubmit={async (event) => {
+              event.preventDefault();
+              await createRegistration(registrationLead, registrationForm);
+              setRegistrationLead(null);
+            }}
+          />
+        </Modal>
+      ) : null}
+
+      <div className="table-summary">
+        <div className="list-heading-actions">
+          <button className="primary-action" type="button" onClick={() => {
+            setForm(initialLeadForm);
+            setEditingLead(null);
+            setModalOpen(true);
+          }}>
+            <Plus size={16} />
+            新增线索
+          </button>
+          <span>共 {leads.length} 条线索</span>
+        </div>
+        <span>当前显示 {filteredLeads.length} 条</span>
       </div>
-      <LeadCards
-        leads={leads}
-        saving={saving}
-        createFollowUp={createFollowUp}
-        createRegistration={createRegistration}
-      />
+      <div className="event-table-wrap">
+        {pagedLeads.length === 0 ? (
+          <EmptyState text="暂无线索" />
+        ) : (
+          <table className="event-table">
+            <thead>
+              <tr>
+                <th>客户信息</th>
+                <th>来源</th>
+                <th>项目</th>
+                <th>状态</th>
+                <th>金额</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pagedLeads.map((lead) => {
+                const sla = leadSlaInfo(lead);
+                return (
+                  <tr key={lead.id}>
+                    <td>
+                      <strong>{lead.company_name}</strong>
+                      <span>{lead.contact_name} · {lead.contact_phone}</span>
+                    </td>
+                    <td>{leadSourceLabel(lead, events)}</td>
+                    <td>
+                      <strong>{lead.project_name || "未填写项目名称"}</strong>
+                      <span>{lead.project_address || lead.company_address}</span>
+                    </td>
+                    <td>
+                      <span className="status-pill blue">{statusLabel(lead.ai_status)}</span>
+                      <span className={`status-pill ${sla.tone}`}>{sla.label}</span>
+                    </td>
+                    <td>{formatMoney(lead.budget_amount)}</td>
+                    <td>
+                      <div className="table-actions align-right">
+                        <button type="button" onClick={() => openLeadDetail(lead)}>
+                          <Eye size={14} />
+                          查看
+                        </button>
+                        <button type="button" onClick={() => openRegistration(lead)} disabled={saving === `registration-${lead.id}`}>
+                          <ClipboardCheck size={14} />
+                          报备
+                        </button>
+                        <button type="button" onClick={() => openEditLead(lead)}>
+                          <Edit3 size={14} />
+                          编辑
+                        </button>
+                        <MoreActions>
+                          <button type="button" onClick={() => openFollowUp(lead)} disabled={saving === `follow-${lead.id}`}>
+                            跟进
+                          </button>
+                          <button className="danger" type="button" onClick={() => deleteLead(lead)} disabled={saving === `lead-delete-${lead.id}`}>
+                            删除
+                          </button>
+                        </MoreActions>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <Pagination page={page} total={filteredLeads.length} pageSize={pageSize} onPageChange={setPage} />
     </>
   );
 }
@@ -1073,10 +2132,19 @@ function LeadForm({
 }) {
   return (
     <form className="lead-form" onSubmit={onSubmit}>
-      <Field label="姓名" value={form.name} onChange={(name) => setForm({ ...form, name })} />
-      <Field label="联系电话" value={form.phone} onChange={(phone) => setForm({ ...form, phone })} />
-      <Field label="公司名称" value={form.company_name} onChange={(company_name) => setForm({ ...form, company_name })} />
-      <Field label="公司地址" value={form.company_address} onChange={(company_address) => setForm({ ...form, company_address })} />
+      <label className="field">
+        <span>来源 <b>*</b></span>
+        <select required value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })}>
+          <option value="">请选择客户来源</option>
+          {leadSourceOptions.map((item) => (
+            <option key={item.value} value={item.value}>{item.label}</option>
+          ))}
+        </select>
+      </label>
+      <Field label="姓名" required value={form.name} onChange={(name) => setForm({ ...form, name })} />
+      <Field label="联系电话" required value={form.phone} onChange={(phone) => setForm({ ...form, phone })} />
+      <Field label="公司名称" required value={form.company_name} onChange={(company_name) => setForm({ ...form, company_name })} />
+      <Field label="公司地址" required value={form.company_address} onChange={(company_address) => setForm({ ...form, company_address })} />
       <label className="toggle-field">
         <input
           type="checkbox"
@@ -1097,22 +2165,198 @@ function LeadForm({
   );
 }
 
+function FollowUpForm({
+  form,
+  setForm,
+  saving,
+  onSubmit,
+}: {
+  form: FollowUpFormState;
+  setForm: (value: FollowUpFormState) => void;
+  saving: boolean;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+}) {
+  return (
+    <form className="modal-form" onSubmit={onSubmit}>
+      <label className="field">
+        <span>跟进方式 <b>*</b></span>
+        <select required value={form.channel} onChange={(event) => setForm({ ...form, channel: event.target.value })}>
+          <option value="phone">电话</option>
+          <option value="wechat">微信</option>
+          <option value="visit">拜访</option>
+          <option value="email">邮件</option>
+        </select>
+      </label>
+      <Field label="下次跟进时间" type="datetime-local" value={form.next_follow_up_at} onChange={(next_follow_up_at) => setForm({ ...form, next_follow_up_at })} />
+      <TextAreaField label="跟进内容" required value={form.summary} onChange={(summary) => setForm({ ...form, summary })} />
+      <TextAreaField label="下一步动作" value={form.next_action} onChange={(next_action) => setForm({ ...form, next_action })} />
+      <div className="modal-actions">
+        <button className="primary-action" type="submit" disabled={saving}>
+          {saving ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
+          提交
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function ProjectRegistrationForm({
+  form,
+  setForm,
+  saving,
+  onSubmit,
+}: {
+  form: RegistrationFormState;
+  setForm: (value: RegistrationFormState) => void;
+  saving: boolean;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+}) {
+  return (
+    <form className="modal-form" onSubmit={onSubmit}>
+      <Field label="项目名称" required value={form.project_name} onChange={(project_name) => setForm({ ...form, project_name })} />
+      <Field label="项目联系人" required value={form.project_contact_name} onChange={(project_contact_name) => setForm({ ...form, project_contact_name })} />
+      <Field label="项目地址" required value={form.project_address} onChange={(project_address) => setForm({ ...form, project_address })} />
+      <Field label="详细地址" value={form.project_detail_address} onChange={(project_detail_address) => setForm({ ...form, project_detail_address })} />
+      <Field label="联系电话" required value={form.project_contact_phone} onChange={(project_contact_phone) => setForm({ ...form, project_contact_phone })} />
+      <label className="field">
+        <span>项目来源 <b>*</b></span>
+        <select required value={form.project_source} onChange={(event) => setForm({ ...form, project_source: event.target.value })}>
+          <option value="">请选择项目来源</option>
+          <option value="线索转报备">线索转报备</option>
+          <option value="展会留存文件信息">展会留存文件信息</option>
+          <option value="官网咨询">官网咨询</option>
+          <option value="客户推荐">客户推荐</option>
+          <option value="其他">其他</option>
+        </select>
+      </label>
+      <label className="field">
+        <span>业务类型 <b>*</b></span>
+        <select required value={form.business_type} onChange={(event) => setForm({ ...form, business_type: event.target.value })}>
+          <option value="">请选择业务类型</option>
+          <option value="照明">照明</option>
+          <option value="全屋智能">全屋智能</option>
+          <option value="安防">安防</option>
+          <option value="能源管理">能源管理</option>
+        </select>
+      </label>
+      <Field label="设计方" required value={form.designer_name} onChange={(designer_name) => setForm({ ...form, designer_name })} />
+      <Field label="业主方" required value={form.proprietor_name} onChange={(proprietor_name) => setForm({ ...form, proprietor_name })} />
+      <Field label="承办方" required value={form.contractor_name} onChange={(contractor_name) => setForm({ ...form, contractor_name })} />
+      <Field label="预算金额" value={form.budget_amount} onChange={(budget_amount) => setForm({ ...form, budget_amount })} />
+      <Field label="方案范围" value={form.solution_scope} onChange={(solution_scope) => setForm({ ...form, solution_scope })} />
+      <TextAreaField label="项目说明" value={form.project_description} onChange={(project_description) => setForm({ ...form, project_description })} />
+      <div className="modal-actions">
+        <button className="primary-action" type="submit" disabled={saving}>
+          {saving ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
+          提交报备
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function LeadDetail({ lead, events, followUps }: { lead: Lead; events: EventRow[]; followUps: FollowUp[] }) {
+  return (
+    <div className="detail-panel">
+      <DetailGrid
+        items={[
+          ["客户名称", lead.company_name],
+          ["联系人", lead.contact_name],
+          ["联系电话", lead.contact_phone],
+          ["来源", leadSourceLabel(lead, events)],
+          ["公司地址", lead.company_address],
+          ["项目名称", lead.project_name || "未填写"],
+          ["项目地址", lead.project_address || "未填写"],
+          ["预算金额", formatMoney(lead.budget_amount)],
+          ["状态", statusLabel(lead.ai_status)],
+        ]}
+      />
+      <h3>跟进记录</h3>
+      <Timeline
+        items={followUps.map((item) => ({
+          title: item.summary,
+          meta: `${item.channel} / ${formatDate(item.created_at)}`,
+          description: item.next_action || "未填写下一步动作",
+        }))}
+        emptyText="暂无跟进记录"
+      />
+    </div>
+  );
+}
+
 function Field({
   label,
   value,
   onChange,
   type = "text",
+  required = false,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   type?: string;
+  required?: boolean;
 }) {
   return (
     <label className="field">
-      <span>{label}</span>
-      <input type={type} value={value} onChange={(event) => onChange(event.target.value)} />
+      <span>{label} {required ? <b>*</b> : null}</span>
+      <input required={required} type={type} value={value} onChange={(event) => onChange(event.target.value)} />
     </label>
+  );
+}
+
+function TextAreaField({
+  label,
+  value,
+  onChange,
+  required = false,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  required?: boolean;
+}) {
+  return (
+    <label className="field field-wide">
+      <span>{label} {required ? <b>*</b> : null}</span>
+      <textarea required={required} value={value} onChange={(event) => onChange(event.target.value)} rows={4} />
+    </label>
+  );
+}
+
+function DetailGrid({ items }: { items: Array<[string, React.ReactNode]> }) {
+  return (
+    <div className="detail-grid">
+      {items.map(([label, value]) => (
+        <div key={label}>
+          <span>{label}</span>
+          <strong>{value || "未填写"}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Timeline({
+  items,
+  emptyText,
+}: {
+  items: Array<{ title: string; meta?: string; description?: string }>;
+  emptyText: string;
+}) {
+  if (items.length === 0) {
+    return <EmptyState text={emptyText} />;
+  }
+  return (
+    <div className="timeline-list">
+      {items.map((item, index) => (
+        <div className="timeline-item" key={`${item.title}-${index}`}>
+          <strong>{item.title}</strong>
+          {item.meta ? <span>{item.meta}</span> : null}
+          {item.description ? <p>{item.description}</p> : null}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -1124,55 +2368,96 @@ function LeadCards({
 }: {
   leads: Lead[];
   saving: string | null;
-  createFollowUp: (lead: Lead) => Promise<void>;
-  createRegistration: (lead: Lead) => Promise<void>;
+  createFollowUp: (lead: Lead, form: FollowUpFormState) => Promise<void>;
+  createRegistration: (lead: Lead, form: RegistrationFormState) => Promise<void>;
 }) {
+  const [followUpLead, setFollowUpLead] = useState<Lead | null>(null);
+  const [registrationLead, setRegistrationLead] = useState<Lead | null>(null);
+  const [followUpForm, setFollowUpForm] = useState<FollowUpFormState>(initialFollowUpForm);
+  const [registrationForm, setRegistrationForm] = useState<RegistrationFormState>(initialRegistrationForm);
+
   if (leads.length === 0) {
     return <EmptyState text="暂无线索" />;
   }
   return (
-    <div className="record-list">
-      {leads.map((lead) => {
-        const sla = leadSlaInfo(lead);
-        return (
-          <article className="record-card" key={lead.id}>
-            <div className="record-main">
-              <div>
-                <div className="record-title">
-                  <h3>{lead.company_name}</h3>
-                  <div className="badge-row">
-                    <span className="badge blue">{statusLabel(lead.ai_status)}</span>
-                    <span className={`badge ${sla.tone}`}>{sla.label}</span>
+    <>
+      {followUpLead ? (
+        <Modal title="填写跟进记录" onClose={() => setFollowUpLead(null)}>
+          <FollowUpForm
+            form={followUpForm}
+            setForm={setFollowUpForm}
+            saving={saving === `follow-${followUpLead.id}`}
+            onSubmit={async (event) => {
+              event.preventDefault();
+              await createFollowUp(followUpLead, followUpForm);
+              setFollowUpLead(null);
+            }}
+          />
+        </Modal>
+      ) : null}
+      {registrationLead ? (
+        <Modal title="项目报备" onClose={() => setRegistrationLead(null)}>
+          <ProjectRegistrationForm
+            form={registrationForm}
+            setForm={setRegistrationForm}
+            saving={saving === `registration-${registrationLead.id}`}
+            onSubmit={async (event) => {
+              event.preventDefault();
+              await createRegistration(registrationLead, registrationForm);
+              setRegistrationLead(null);
+            }}
+          />
+        </Modal>
+      ) : null}
+      <div className="record-list">
+        {leads.map((lead) => {
+          const sla = leadSlaInfo(lead);
+          return (
+            <article className="record-card" key={lead.id}>
+              <div className="record-main">
+                <div>
+                  <div className="record-title">
+                    <h3>{lead.company_name}</h3>
+                    <div className="badge-row">
+                      <span className="badge blue">{statusLabel(lead.ai_status)}</span>
+                      <span className={`badge ${sla.tone}`}>{sla.label}</span>
+                    </div>
                   </div>
+                  <p>{lead.contact_name} · {lead.contact_phone}</p>
+                  <p>{lead.project_name || "暂未填写项目名称"}</p>
                 </div>
-                <p>{lead.contact_name} · {lead.contact_phone}</p>
-                <p>{lead.project_name || "暂未填写项目名称"}</p>
+                <div className="score">{Number(lead.quality_score ?? 0).toFixed(0)}</div>
               </div>
-              <div className="score">{Number(lead.quality_score ?? 0).toFixed(0)}</div>
-            </div>
-            <div className="record-meta">
-              <span>{lead.company_address}</span>
-              <span>{formatMoney(lead.budget_amount)}</span>
-              <span>分配时间：{formatDate(lead.assigned_at)}</span>
-            </div>
-            <div className="record-actions">
-              <button onClick={() => createFollowUp(lead)} disabled={saving === `follow-${lead.id}`}>
-                {saving === `follow-${lead.id}` ? <Loader2 className="spin" size={15} /> : <Phone size={15} />}
-                跟进
-              </button>
-              <button onClick={() => createRegistration(lead)} disabled={saving === `registration-${lead.id}`}>
-                {saving === `registration-${lead.id}` ? (
-                  <Loader2 className="spin" size={15} />
-                ) : (
-                  <ClipboardCheck size={15} />
-                )}
-                报备
-              </button>
-            </div>
-          </article>
-        );
-      })}
-    </div>
+              <div className="record-meta">
+                <span>{lead.company_address}</span>
+                <span>{formatMoney(lead.budget_amount)}</span>
+                <span>分配时间：{formatDate(lead.assigned_at)}</span>
+              </div>
+              <div className="record-actions">
+                <button onClick={() => {
+                  setFollowUpLead(lead);
+                  setFollowUpForm(initialFollowUpForm);
+                }} disabled={saving === `follow-${lead.id}`}>
+                  {saving === `follow-${lead.id}` ? <Loader2 className="spin" size={15} /> : <Phone size={15} />}
+                  跟进
+                </button>
+                <button onClick={() => {
+                  setRegistrationLead(lead);
+                  setRegistrationForm(registrationFormFromLead(lead));
+                }} disabled={saving === `registration-${lead.id}`}>
+                  {saving === `registration-${lead.id}` ? (
+                    <Loader2 className="spin" size={15} />
+                  ) : (
+                    <ClipboardCheck size={15} />
+                  )}
+                  报备
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
@@ -1183,67 +2468,213 @@ function RegistrationList({
 }: {
   registrations: Registration[];
   saving: string | null;
-  reviewRegistration: (registration: Registration, decision: "approved" | "rejected") => Promise<void>;
+  reviewRegistration: (registration: Registration, form: ReviewFormState) => Promise<void>;
 }) {
-  if (registrations.length === 0) {
-    return <EmptyState text="暂无项目报备" />;
-  }
+  const [viewingRegistration, setViewingRegistration] = useState<Registration | null>(null);
+  const [reviewingRegistration, setReviewingRegistration] = useState<Registration | null>(null);
+  const [reviewForm, setReviewForm] = useState<ReviewFormState>(initialReviewForm);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const filteredRegistrations = registrations.filter((registration) => {
+    const keyword = query.trim().toLowerCase();
+    const matchesKeyword =
+      !keyword ||
+      [registration.project_name, registration.project_address, registration.contractor_name]
+        .some((value) => (value ?? "").toLowerCase().includes(keyword));
+    const matchesStatus = statusFilter === "all" || registration.status === statusFilter;
+    return matchesKeyword && matchesStatus;
+  });
+  const pageSize = 8;
+  const pagedRegistrations = filteredRegistrations.slice((page - 1) * pageSize, page * pageSize);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, statusFilter, registrations.length]);
+
   return (
     <>
-      <div className="section-title">
-        <div>
-          <h2>项目报备审核</h2>
-          <p className="section-note">销售主管仅督办，审核由销售管理部执行；重复判断按项目名称、项目地址、承办方名称。</p>
+      {viewingRegistration ? (
+        <Modal title="查看项目字段" onClose={() => setViewingRegistration(null)}>
+          <RegistrationDetail registration={viewingRegistration} />
+        </Modal>
+      ) : null}
+
+      {reviewingRegistration ? (
+        <Modal title="项目审核" onClose={() => setReviewingRegistration(null)}>
+          <ReviewRegistrationForm
+            form={reviewForm}
+            setForm={setReviewForm}
+            saving={saving === `review-${reviewingRegistration.id}`}
+            onSubmit={async (event) => {
+              event.preventDefault();
+              await reviewRegistration(reviewingRegistration, reviewForm);
+              setReviewingRegistration(null);
+            }}
+          />
+        </Modal>
+      ) : null}
+
+      <div className="list-filter-panel">
+        <div className="event-toolbar-actions">
+          <label className="field compact-field">
+            <span>查询</span>
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="项目 / 地址 / 承办方" />
+          </label>
+          <label className="field compact-field">
+            <span>状态</span>
+            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+              <option value="all">全部</option>
+              <option value="draft">草稿</option>
+              <option value="submitted">待审核</option>
+              <option value="approved">已通过</option>
+              <option value="rejected">未通过</option>
+            </select>
+          </label>
+          <div className="filter-buttons">
+            <button className="secondary-action" type="button" onClick={() => {
+              setQuery("");
+              setStatusFilter("all");
+            }}>
+              重置
+            </button>
+            <button className="primary-action" type="button">
+              查询
+            </button>
+          </div>
         </div>
-        <span>{registrations.length} 个</span>
       </div>
-      <div className="record-list">
-        {registrations.map((registration) => {
-          const duplicateCount = registration.duplicate_check_result?.possible_duplicates?.length ?? 0;
-          const sla = registrationSlaInfo(registration);
-          return (
-            <article className="record-card" key={registration.id}>
-              <div className="record-title">
-                <h3>{registration.project_name}</h3>
-                <div className="badge-row">
-                  <span className={registration.status === "submitted" ? "badge amber" : "badge green"}>
-                    {statusLabel(registration.status)}
-                  </span>
-                  <span className={`badge ${sla.tone}`}>{sla.label}</span>
-                </div>
-              </div>
-              <p>{registration.project_address}</p>
-              <div className="record-meta">
-                <span>承办方：{registration.contractor_name}</span>
-                <span>{formatMoney(registration.budget_amount)}</span>
-                <span>提交：{formatDate(registration.submitted_at)}</span>
-                <span>审核：{formatDate(registration.reviewed_at)}</span>
-              </div>
-              <div className="duplicate-box">
-                {duplicateCount > 0 ? `疑似重复 ${duplicateCount} 条` : "未发现明确重复报备"}
-              </div>
-              <div className="record-actions">
-                <button
-                  onClick={() => reviewRegistration(registration, "approved")}
-                  disabled={saving === `review-${registration.id}`}
-                >
-                  <Check size={15} />
-                  通过
-                </button>
-                <button
-                  className="danger"
-                  onClick={() => reviewRegistration(registration, "rejected")}
-                  disabled={saving === `review-${registration.id}`}
-                >
-                  <X size={15} />
-                  驳回
-                </button>
-              </div>
-            </article>
-          );
-        })}
+      <div className="table-summary">
+        <span>共 {registrations.length} 个项目</span>
+        <span>当前显示 {filteredRegistrations.length} 个</span>
       </div>
+      <div className="event-table-wrap">
+        {pagedRegistrations.length === 0 ? (
+          <EmptyState text="暂无项目报备" />
+        ) : (
+          <table className="event-table">
+            <thead>
+              <tr>
+                <th>项目</th>
+                <th>承办方</th>
+                <th>金额</th>
+                <th>状态</th>
+                <th>审核信息</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pagedRegistrations.map((registration) => {
+                const duplicateCount = registration.duplicate_check_result?.possible_duplicates?.length ?? 0;
+                const sla = registrationSlaInfo(registration);
+                return (
+                  <tr key={registration.id}>
+                    <td>
+                      <strong>{registration.project_name}</strong>
+                      <span>{registration.project_address}</span>
+                    </td>
+                    <td>{registration.contractor_name}</td>
+                    <td>{formatMoney(registration.budget_amount)}</td>
+                    <td>
+                      <span className={`status-pill ${registrationStatusTone(registration.status)}`}>
+                        {statusLabel(registration.status)}
+                      </span>
+                      <span className={`status-pill ${sla.tone}`}>{sla.label}</span>
+                    </td>
+                    <td>
+                      <strong>{duplicateCount > 0 ? `疑似重复 ${duplicateCount} 条` : "未发现明确重复报备"}</strong>
+                      <span>提交：{formatDate(registration.submitted_at)}</span>
+                      <span>审核：{formatDate(registration.reviewed_at)}</span>
+                    </td>
+                    <td>
+                      <div className="table-actions align-right">
+                        <button
+                          type="button"
+                          onClick={() => setViewingRegistration(registration)}
+                        >
+                          <Eye size={14} />
+                          查看
+                        </button>
+                        {registration.status === "submitted" ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReviewingRegistration(registration);
+                              setReviewForm(initialReviewForm);
+                            }}
+                            disabled={saving === `review-${registration.id}`}
+                          >
+                            <Check size={14} />
+                            审核
+                          </button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <Pagination page={page} total={filteredRegistrations.length} pageSize={pageSize} onPageChange={setPage} />
     </>
+  );
+}
+
+function RegistrationDetail({ registration }: { registration: Registration }) {
+  return (
+    <div className="detail-panel">
+      <DetailGrid
+        items={[
+          ["项目名称", registration.project_name],
+          ["项目联系人", registration.project_contact_name],
+          ["联系电话", registration.project_contact_phone],
+          ["项目地址", registration.project_address],
+          ["详细地址", registration.project_detail_address],
+          ["项目来源", registration.project_source],
+          ["业务类型", registration.business_type],
+          ["设计方", registration.designer_name],
+          ["业主方", registration.proprietor_name],
+          ["承办方", registration.contractor_name],
+          ["预算金额", formatMoney(registration.budget_amount)],
+          ["方案范围", registration.solution_scope],
+          ["项目说明", registration.project_description],
+          ["报备状态", statusLabel(registration.status)],
+        ]}
+      />
+    </div>
+  );
+}
+
+function ReviewRegistrationForm({
+  form,
+  setForm,
+  saving,
+  onSubmit,
+}: {
+  form: ReviewFormState;
+  setForm: (value: ReviewFormState) => void;
+  saving: boolean;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+}) {
+  return (
+    <form className="modal-form" onSubmit={onSubmit}>
+      <label className="field">
+        <span>审核结论 <b>*</b></span>
+        <select required value={form.decision} onChange={(event) => setForm({ ...form, decision: event.target.value as ReviewFormState["decision"] })}>
+          <option value="approved">通过</option>
+          <option value="rejected">不通过</option>
+        </select>
+      </label>
+      <TextAreaField label="审核意见" value={form.comment} onChange={(comment) => setForm({ ...form, comment })} />
+      <div className="modal-actions">
+        <button className="primary-action" type="submit" disabled={saving}>
+          {saving ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
+          提交审核
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -1256,122 +2687,459 @@ function OpportunityList({
   opportunities: Opportunity[];
   saving: string | null;
   advanceOpportunityStage: (opportunity: Opportunity) => Promise<void>;
-  convertToCustomer: (opportunity: Opportunity) => Promise<void>;
+  convertToCustomer: (opportunity: Opportunity, form: CustomerFormState) => Promise<void>;
 }) {
-  if (opportunities.length === 0) {
-    return <EmptyState text="暂无商机" />;
-  }
+  const [convertingOpportunity, setConvertingOpportunity] = useState<Opportunity | null>(null);
+  const [customerForm, setCustomerForm] = useState<CustomerFormState>(initialCustomerForm);
+  const [query, setQuery] = useState("");
+  const [stageFilter, setStageFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const filteredOpportunities = opportunities.filter((opportunity) => {
+    const keyword = query.trim().toLowerCase();
+    const matchesKeyword = !keyword || opportunity.name.toLowerCase().includes(keyword);
+    const matchesStage = stageFilter === "all" || normalizedOpportunityStage(opportunity.stage) === stageFilter;
+    return matchesKeyword && matchesStage;
+  });
+  const pageSize = 8;
+  const pagedOpportunities = filteredOpportunities.slice((page - 1) * pageSize, page * pageSize);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, stageFilter, opportunities.length]);
+
   return (
     <>
-      <div className="section-title">
-        <h2>商机推进</h2>
-        <span>{opportunities.length} 个</span>
+      {convertingOpportunity ? (
+        <Modal title="转客户" onClose={() => setConvertingOpportunity(null)}>
+          <CustomerForm
+            form={customerForm}
+            setForm={setCustomerForm}
+            saving={saving === `customer-${convertingOpportunity.id}`}
+            onSubmit={async (event) => {
+              event.preventDefault();
+              await convertToCustomer(convertingOpportunity, customerForm);
+              setConvertingOpportunity(null);
+            }}
+          />
+        </Modal>
+      ) : null}
+
+      <div className="list-filter-panel">
+        <div className="event-toolbar-actions">
+          <label className="field compact-field">
+            <span>查询</span>
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="商机名称" />
+          </label>
+          <label className="field compact-field">
+            <span>阶段</span>
+            <select value={stageFilter} onChange={(event) => setStageFilter(event.target.value)}>
+              <option value="all">全部</option>
+              {opportunityStages.map((stage) => (
+                <option key={stage.id} value={stage.id}>{stage.label}</option>
+              ))}
+            </select>
+          </label>
+          <div className="filter-buttons">
+            <button className="secondary-action" type="button" onClick={() => {
+              setQuery("");
+              setStageFilter("all");
+            }}>
+              重置
+            </button>
+            <button className="primary-action" type="button">
+              查询
+            </button>
+          </div>
+        </div>
       </div>
-      <div className="record-list">
-        {opportunities.map((opportunity) => {
-          const currentIndex = opportunityStageIndex(opportunity.stage);
-          const nextStage = nextOpportunityStage(opportunity.stage);
-          const canConvert = normalizedOpportunityStage(opportunity.stage) === "contract_ready" || opportunity.contract_ready;
-          return (
-            <article className="record-card" key={opportunity.id}>
-              <div className="record-title">
-                <h3>{opportunity.name}</h3>
-                <div className="badge-row">
-                  <span className="badge green">{statusLabel(opportunity.stage)}</span>
-                  <span className="badge blue">赢率 {Number(opportunity.probability ?? 0) * 100}%</span>
-                </div>
-              </div>
-              <div className="record-meta">
-                <span>{formatMoney(opportunity.estimated_amount)}</span>
-                <span>{opportunity.solution_confirmed ? "方案已明确" : "方案待明确"}</span>
-                <span>{opportunity.contract_ready ? "合同已准备" : "合同待准备"}</span>
-              </div>
-              <div className="stage-track" aria-label="商机阶段">
-                {opportunityStages.map((stage, index) => (
-                  <div
-                    className={index <= currentIndex ? "stage-step active" : "stage-step"}
-                    key={stage.id}
-                  >
-                    <span>{stage.label}</span>
-                    <small>{stage.probability}%</small>
-                  </div>
-                ))}
-              </div>
-              <div className="record-actions">
-                <button
-                  onClick={() => advanceOpportunityStage(opportunity)}
-                  disabled={!nextStage || Boolean(opportunity.customer_id) || saving === `stage-${opportunity.id}`}
-                >
-                  {saving === `stage-${opportunity.id}` ? <Loader2 className="spin" size={15} /> : <ChevronRight size={15} />}
-                  推进阶段
-                </button>
-                <button
-                  onClick={() => convertToCustomer(opportunity)}
-                  disabled={!canConvert || Boolean(opportunity.customer_id) || saving === `customer-${opportunity.id}`}
-                >
-                  {saving === `customer-${opportunity.id}` ? <Loader2 className="spin" size={15} /> : <Check size={15} />}
-                  转客户
-                </button>
-              </div>
-              {!canConvert ? (
-                <p className="helper-text">PRD 条件：报备通过后推进到“合同准备”，才允许转为合作客户。</p>
-              ) : null}
-            </article>
-          );
-        })}
+      <div className="table-summary">
+        <span>共 {opportunities.length} 个商机</span>
+        <span>当前显示 {filteredOpportunities.length} 个</span>
       </div>
+      <div className="event-table-wrap">
+        {pagedOpportunities.length === 0 ? (
+          <EmptyState text="暂无商机" />
+        ) : (
+          <table className="event-table">
+            <thead>
+              <tr>
+                <th>商机名称</th>
+                <th>阶段</th>
+                <th>预计金额</th>
+                <th>推进条件</th>
+                <th>阶段进度</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pagedOpportunities.map((opportunity) => {
+                const currentIndex = opportunityStageIndex(opportunity.stage);
+                const nextStage = nextOpportunityStage(opportunity.stage);
+                const canConvert = normalizedOpportunityStage(opportunity.stage) === "contract_ready" || opportunity.contract_ready;
+                return (
+                  <tr key={opportunity.id}>
+                    <td>
+                      <strong>{opportunity.name}</strong>
+                      <span>赢率 {Number(opportunity.probability ?? 0) * 100}%</span>
+                    </td>
+                    <td>
+                      <span className="status-pill green">{statusLabel(opportunity.stage)}</span>
+                    </td>
+                    <td>{formatMoney(opportunity.estimated_amount)}</td>
+                    <td>
+                      <span>{opportunity.solution_confirmed ? "方案已明确" : "方案待明确"}</span>
+                      <span>{opportunity.contract_ready ? "合同已准备" : "合同待准备"}</span>
+                    </td>
+                    <td>
+                      <div className="table-stage-track" aria-label="商机阶段">
+                        {opportunityStages.map((stage, index) => (
+                          <span className={index <= currentIndex ? "active" : ""} key={stage.id}>
+                            {stage.label}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="table-actions align-right">
+                        <button
+                          type="button"
+                          onClick={() => advanceOpportunityStage(opportunity)}
+                          disabled={!nextStage || Boolean(opportunity.customer_id) || saving === `stage-${opportunity.id}`}
+                        >
+                          {saving === `stage-${opportunity.id}` ? <Loader2 className="spin" size={14} /> : <ChevronRight size={14} />}
+                          推进
+                        </button>
+                        <MoreActions>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConvertingOpportunity(opportunity);
+                              setCustomerForm(customerFormFromOpportunity(opportunity));
+                            }}
+                            disabled={!canConvert || Boolean(opportunity.customer_id) || saving === `customer-${opportunity.id}`}
+                          >
+                            转客户
+                          </button>
+                        </MoreActions>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <Pagination page={page} total={filteredOpportunities.length} pageSize={pageSize} onPageChange={setPage} />
     </>
+  );
+}
+
+function CustomerForm({
+  form,
+  setForm,
+  saving,
+  onSubmit,
+}: {
+  form: CustomerFormState;
+  setForm: (value: CustomerFormState) => void;
+  saving: boolean;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
+}) {
+  return (
+    <form className="modal-form" onSubmit={onSubmit}>
+      <Field label="客户全称" required value={form.name} onChange={(name) => setForm({ ...form, name })} />
+      <Field label="法人代表" required value={form.legal_representative} onChange={(legal_representative) => setForm({ ...form, legal_representative })} />
+      <Field label="客户简称" value={form.short_name} onChange={(short_name) => setForm({ ...form, short_name })} />
+      <label className="field">
+        <span>通用币种 <b>*</b></span>
+        <select required value={form.common_currency} onChange={(event) => setForm({ ...form, common_currency: event.target.value })}>
+          <option value="CNY">人民币 CNY</option>
+          <option value="USD">美元 USD</option>
+          <option value="EUR">欧元 EUR</option>
+        </select>
+      </label>
+      <Field label="注册资金(万元)" required value={form.registered_capital} onChange={(registered_capital) => setForm({ ...form, registered_capital })} />
+      <label className="field">
+        <span>注册资金币种 <b>*</b></span>
+        <select required value={form.registered_capital_currency} onChange={(event) => setForm({ ...form, registered_capital_currency: event.target.value })}>
+          <option value="CNY">人民币 CNY</option>
+          <option value="USD">美元 USD</option>
+          <option value="EUR">欧元 EUR</option>
+        </select>
+      </label>
+      <Field label="联系人" required value={form.contact_name} onChange={(contact_name) => setForm({ ...form, contact_name })} />
+      <Field label="职务" required value={form.contact_title} onChange={(contact_title) => setForm({ ...form, contact_title })} />
+      <Field label="联系电话" required value={form.contact_phone} onChange={(contact_phone) => setForm({ ...form, contact_phone })} />
+      <Field label="邮箱" value={form.contact_email} onChange={(contact_email) => setForm({ ...form, contact_email })} />
+      <Field label="联系地址" required value={form.contact_region} onChange={(contact_region) => setForm({ ...form, contact_region })} />
+      <Field label="联系-详细地址" required value={form.contact_detail_address} onChange={(contact_detail_address) => setForm({ ...form, contact_detail_address })} />
+      <Field label="注册地址" required value={form.registered_region} onChange={(registered_region) => setForm({ ...form, registered_region })} />
+      <Field label="注册-详细地址" required value={form.registered_detail_address} onChange={(registered_detail_address) => setForm({ ...form, registered_detail_address })} />
+      <Field label="营业执照" value={form.business_license_url} onChange={(business_license_url) => setForm({ ...form, business_license_url })} />
+      <label className="field">
+        <span>业务员 <b>*</b></span>
+        <select required value={form.owner_name} onChange={(event) => setForm({ ...form, owner_name: event.target.value })}>
+          <option value="">请选择业务员</option>
+          <option value="张明">张明</option>
+          <option value="李娜">李娜</option>
+          <option value="王强">王强</option>
+        </select>
+      </label>
+      <div className="modal-actions">
+        <button className="primary-action" type="submit" disabled={saving}>
+          {saving ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
+          提交
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function CustomerDetail({ customer, lifecycleItems }: { customer: Customer; lifecycleItems: LifecycleItem[] }) {
+  return (
+    <div className="detail-panel">
+      <DetailGrid
+        items={[
+          ["客户全称", customer.name],
+          ["客户简称", customer.short_name],
+          ["法人代表", customer.legal_representative],
+          ["联系人", customer.contact_name],
+          ["联系电话", customer.contact_phone],
+          ["业务员", customer.owner_name],
+          ["联系地址", customer.contact_detail_address || customer.company_address],
+          ["注册地址", customer.registered_detail_address],
+          ["合作状态", statusLabel(customer.cooperation_status)],
+        ]}
+      />
+      <h3>全生命周期</h3>
+      <Timeline
+        items={lifecycleItems.map((item) => ({
+          title: item.title,
+          meta: `${statusLabel(item.status)} / ${formatDate(item.occurred_at)}`,
+          description: item.description,
+        }))}
+        emptyText="暂无生命周期记录"
+      />
+    </div>
   );
 }
 
 function CustomerList({
   customers,
   potentialCustomers,
+  saving,
+  updateCustomer,
 }: {
   customers: Customer[];
   potentialCustomers: PotentialCustomer[];
+  saving: string | null;
+  updateCustomer: (customer: Customer, form: CustomerFormState) => Promise<void>;
 }) {
+  const [viewingCustomer, setViewingCustomer] = useState<Customer | null>(null);
+  const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
+  const [reassigningCustomer, setReassigningCustomer] = useState<Customer | null>(null);
+  const [customerForm, setCustomerForm] = useState<CustomerFormState>(initialCustomerForm);
+  const [lifecycleItems, setLifecycleItems] = useState<LifecycleItem[]>([]);
+  const [query, setQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const filteredCustomers = customers.filter((customer) => {
+    const keyword = query.trim().toLowerCase();
+    return !keyword || [customer.name, customer.company_address].some((value) => (value ?? "").toLowerCase().includes(keyword));
+  });
+  const filteredPotentialCustomers = potentialCustomers.filter((customer) => {
+    const keyword = query.trim().toLowerCase();
+    return !keyword || [customer.name, customer.project_name, customer.reason].some((value) => (value ?? "").toLowerCase().includes(keyword));
+  });
+  const customerRows = [
+    ...((typeFilter === "all" || typeFilter === "customer")
+      ? filteredCustomers.map((customer) => ({
+          raw: customer,
+          id: customer.id,
+          name: customer.name,
+          type: "合作客户",
+          status: customer.cooperation_status,
+          address: customer.company_address || "未填写地址",
+          note: "已转合作客户",
+        }))
+      : []),
+    ...((typeFilter === "all" || typeFilter === "potential")
+      ? filteredPotentialCustomers.map((customer) => ({
+          raw: customer,
+          id: customer.id,
+          name: customer.name,
+          type: "潜在客户",
+          status: customer.status,
+          address: customer.project_name || "未填写项目",
+          note: customer.reason,
+        }))
+      : []),
+  ];
+  const pageSize = 8;
+  const pagedCustomerRows = customerRows.slice((page - 1) * pageSize, page * pageSize);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, typeFilter, customers.length, potentialCustomers.length]);
+
+  async function openCustomerDetail(customer: Customer) {
+    setViewingCustomer(customer);
+    try {
+      const data = await request<{ customer: Customer; items: LifecycleItem[] }>(`/api/v1/customers/${customer.id}/lifecycle`);
+      setLifecycleItems(data.items);
+    } catch {
+      setLifecycleItems([]);
+    }
+  }
+
   return (
     <>
-      <div className="section-title">
-        <h2>合作客户</h2>
-        <span>{customers.length} 个</span>
+      {viewingCustomer ? (
+        <Modal title="客户全生命周期" onClose={() => setViewingCustomer(null)}>
+          <CustomerDetail customer={viewingCustomer} lifecycleItems={lifecycleItems} />
+        </Modal>
+      ) : null}
+
+      {editingCustomer ? (
+        <Modal title="编辑客户" onClose={() => setEditingCustomer(null)}>
+          <CustomerForm
+            form={customerForm}
+            setForm={setCustomerForm}
+            saving={saving === `customer-edit-${editingCustomer.id}`}
+            onSubmit={async (event) => {
+              event.preventDefault();
+              await updateCustomer(editingCustomer, customerForm);
+              setEditingCustomer(null);
+            }}
+          />
+        </Modal>
+      ) : null}
+
+      {reassigningCustomer ? (
+        <Modal title="重新分配业务员" onClose={() => setReassigningCustomer(null)}>
+          <form className="modal-form" onSubmit={async (event) => {
+            event.preventDefault();
+            await updateCustomer(reassigningCustomer, customerForm);
+            setReassigningCustomer(null);
+          }}>
+            <label className="field">
+              <span>业务员 <b>*</b></span>
+              <select required value={customerForm.owner_name} onChange={(event) => setCustomerForm({ ...customerForm, owner_name: event.target.value })}>
+                <option value="">请选择业务员</option>
+                <option value="张明">张明</option>
+                <option value="李娜">李娜</option>
+                <option value="王强">王强</option>
+              </select>
+            </label>
+            <div className="modal-actions">
+              <button className="primary-action" type="submit" disabled={saving === `customer-edit-${reassigningCustomer.id}`}>
+                提交
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+
+      <div className="list-filter-panel">
+        <div className="event-toolbar-actions">
+          <label className="field compact-field">
+            <span>查询</span>
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="客户 / 地址 / 项目" />
+          </label>
+          <label className="field compact-field">
+            <span>类型</span>
+            <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
+              <option value="all">全部</option>
+              <option value="customer">合作客户</option>
+              <option value="potential">潜在客户</option>
+            </select>
+          </label>
+          <div className="filter-buttons">
+            <button className="secondary-action" type="button" onClick={() => {
+              setQuery("");
+              setTypeFilter("all");
+            }}>
+              重置
+            </button>
+            <button className="primary-action" type="button">
+              查询
+            </button>
+          </div>
+        </div>
       </div>
-      <div className="record-list">
-        {customers.length === 0 ? (
-          <EmptyState text="暂无合作客户" />
+      <div className="table-summary">
+        <span>合作客户 {customers.length} 个</span>
+        <span>当前显示 {customerRows.length} 个</span>
+      </div>
+      <div className="event-table-wrap">
+        {pagedCustomerRows.length === 0 ? (
+          <EmptyState text="暂无客户" />
         ) : (
-          customers.map((customer) => (
-            <article className="record-card" key={customer.id}>
-              <div className="record-title">
-                <h3>{customer.name}</h3>
-                <span className="badge green">{statusLabel(customer.cooperation_status)}</span>
-              </div>
-              <p>{customer.company_address || "未填写地址"}</p>
-            </article>
-          ))
+          <table className="event-table">
+            <thead>
+              <tr>
+                <th>客户名称</th>
+                <th>类型</th>
+                <th>状态</th>
+                <th>地址 / 项目</th>
+                <th>说明</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pagedCustomerRows.map((customer) => (
+                <tr key={`${customer.type}-${customer.id}`}>
+                  <td><strong>{customer.name}</strong></td>
+                  <td>{customer.type}</td>
+                  <td>
+                    <span className={`status-pill ${customer.type === "合作客户" ? "green" : "amber"}`}>
+                      {statusLabel(customer.status)}
+                    </span>
+                  </td>
+                  <td>{customer.address}</td>
+                  <td>{customer.note}</td>
+                  <td>
+                    <div className="table-actions align-right">
+                      {customer.type === "合作客户" ? (
+                        <>
+                          <button type="button" onClick={() => openCustomerDetail(customer.raw as Customer)}>
+                            <Eye size={14} />
+                            查看
+                          </button>
+                          <button type="button" onClick={() => {
+                            const raw = customer.raw as Customer;
+                            setEditingCustomer(raw);
+                            setCustomerForm(customerFormFromCustomer(raw));
+                          }}>
+                            <Edit3 size={14} />
+                            编辑
+                          </button>
+                          <MoreActions>
+                            <button type="button" onClick={() => {
+                              const raw = customer.raw as Customer;
+                              setReassigningCustomer(raw);
+                              setCustomerForm(customerFormFromCustomer(raw));
+                            }}>
+                              重新分配
+                            </button>
+                          </MoreActions>
+                        </>
+                      ) : (
+                        <button type="button" onClick={() => window.alert(`${customer.name}\n${customer.note || "暂无说明"}`)}>
+                          <Eye size={14} />
+                          查看
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </div>
-      <div className="section-title compact">
-        <h2>潜在客户</h2>
-        <span>{potentialCustomers.length} 个</span>
-      </div>
-      <div className="record-list">
-        {potentialCustomers.length === 0 ? (
-          <EmptyState text="暂无潜在客户" />
-        ) : (
-          potentialCustomers.map((customer) => (
-            <article className="record-card" key={customer.id}>
-              <div className="record-title">
-                <h3>{customer.name}</h3>
-                <span className="badge amber">{statusLabel(customer.status)}</span>
-              </div>
-              <p>{customer.project_name || "未填写项目"}</p>
-              <p>{customer.reason}</p>
-            </article>
-          ))
-        )}
-      </div>
+      <Pagination page={page} total={customerRows.length} pageSize={pageSize} onPageChange={setPage} />
     </>
   );
 }

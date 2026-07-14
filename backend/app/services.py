@@ -12,16 +12,82 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models import (
     AuditLog,
+    Department,
     ExhibitionEvent,
     Lead,
     Opportunity,
     PotentialCustomer,
     ProjectRegistration,
+    Role,
     SalesRegion,
     SalesRegionManager,
     Tenant,
     User,
 )
+
+
+SYSTEM_MENU_PERMISSIONS = [
+    "workbench",
+    "events",
+    "leads",
+    "opportunities",
+    "customers",
+    "registrations",
+    "settings.employees",
+    "settings.roles",
+    "settings.departments",
+]
+
+
+def ensure_system_identity(db: Session, tenant: Tenant) -> None:
+    department = db.scalar(
+        select(Department).where(Department.tenant_id == tenant.id, Department.name == "系统管理部")
+    )
+    if not department:
+        department = Department(
+            tenant_id=tenant.id,
+            name="系统管理部",
+            manager_name="admin",
+        )
+        db.add(department)
+        db.flush()
+
+    role = db.scalar(select(Role).where(Role.tenant_id == tenant.id, Role.code == "admin"))
+    if not role:
+        role = Role(
+            tenant_id=tenant.id,
+            name="系统管理员",
+            code="admin",
+            description="拥有系统最高操作权限",
+            menu_permissions=SYSTEM_MENU_PERMISSIONS,
+        )
+        db.add(role)
+        db.flush()
+    else:
+        role.menu_permissions = SYSTEM_MENU_PERMISSIONS
+        role.status = "active"
+
+    admin = db.scalar(select(User).where(User.tenant_id == tenant.id, User.username == "admin"))
+    if not admin:
+        admin = User(
+            tenant_id=tenant.id,
+            username="admin",
+            password="admin",
+            name="系统管理员",
+            email="admin@example.com",
+            department_id=department.id,
+            role_ids=[str(role.id)],
+            role="admin",
+            status="active",
+        )
+        db.add(admin)
+    else:
+        admin.password = "admin"
+        admin.name = admin.name or "系统管理员"
+        admin.department_id = department.id
+        admin.role_ids = [str(role.id)]
+        admin.role = "admin"
+        admin.status = "active"
 
 
 def normalize(value: str | None) -> str:
@@ -73,11 +139,13 @@ def ai_status_for_lead(
 def get_or_create_demo_tenant(db: Session) -> Tenant:
     tenant = db.scalar(select(Tenant).where(Tenant.name == settings.demo_tenant_name))
     if tenant:
+        ensure_system_identity(db, tenant)
         return tenant
 
     tenant = Tenant(name=settings.demo_tenant_name)
     db.add(tenant)
     db.flush()
+    ensure_system_identity(db, tenant)
 
     sales_manager = User(
         tenant_id=tenant.id,
@@ -138,7 +206,9 @@ def resolve_tenant_id(db: Session) -> uuid.UUID:
 
 def match_region(db: Session, tenant_id: uuid.UUID, company_address: str) -> SalesRegion | None:
     regions = db.scalars(
-        select(SalesRegion).where(SalesRegion.tenant_id == tenant_id, SalesRegion.status == "active")
+        select(SalesRegion).where(
+            SalesRegion.tenant_id == tenant_id, SalesRegion.status == "active"
+        )
     ).all()
     for region in regions:
         keywords = region.matching_rule.get("keywords", []) if region.matching_rule else []
@@ -147,7 +217,9 @@ def match_region(db: Session, tenant_id: uuid.UUID, company_address: str) -> Sal
     return regions[0] if regions else None
 
 
-def assign_manager(db: Session, tenant_id: uuid.UUID, region_id: uuid.UUID | None) -> uuid.UUID | None:
+def assign_manager(
+    db: Session, tenant_id: uuid.UUID, region_id: uuid.UUID | None
+) -> uuid.UUID | None:
     if not region_id:
         return None
     managers = db.scalars(
@@ -162,7 +234,9 @@ def assign_manager(db: Session, tenant_id: uuid.UUID, region_id: uuid.UUID | Non
     if not managers:
         return None
 
-    lead_count = db.scalar(select(func.count()).select_from(Lead).where(Lead.region_id == region_id)) or 0
+    lead_count = (
+        db.scalar(select(func.count()).select_from(Lead).where(Lead.region_id == region_id)) or 0
+    )
     return managers[lead_count % len(managers)].user_id
 
 
@@ -223,7 +297,9 @@ def check_registration_duplicates(
     return result
 
 
-def approve_registration(db: Session, tenant_id: uuid.UUID, registration: ProjectRegistration) -> Opportunity:
+def approve_registration(
+    db: Session, tenant_id: uuid.UUID, registration: ProjectRegistration
+) -> Opportunity:
     lead = db.get(Lead, registration.lead_id) if registration.lead_id else None
     opportunity = Opportunity(
         tenant_id=tenant_id,
@@ -267,7 +343,8 @@ def reject_registration_to_potential_customer(
         contact_phone=lead.contact_phone if lead else None,
         project_name=registration.project_name,
         project_address=registration.project_address,
-        reason=comment or "Project registration was rejected; keep nurturing as potential customer.",
+        reason=comment
+        or "Project registration was rejected; keep nurturing as potential customer.",
     )
     if lead:
         lead.manual_status = "potential_customer"

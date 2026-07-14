@@ -26,10 +26,33 @@ class Tenant(Base, IdMixin):
 class User(Base, TenantScopedMixin):
     __tablename__ = "users"
 
+    username: Mapped[str | None] = mapped_column(Text)
+    password: Mapped[str | None] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
     phone: Mapped[str | None] = mapped_column(Text)
     email: Mapped[str | None] = mapped_column(Text)
+    department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    role_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
     role: Mapped[str] = mapped_column(Text, default="sales_manager")
+    status: Mapped[str] = mapped_column(Text, default="active")
+
+
+class Role(Base, TenantScopedMixin):
+    __tablename__ = "roles"
+
+    name: Mapped[str] = mapped_column(Text)
+    code: Mapped[str] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    menu_permissions: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    status: Mapped[str] = mapped_column(Text, default="active")
+
+
+class Department(Base, TenantScopedMixin):
+    __tablename__ = "departments"
+
+    name: Mapped[str] = mapped_column(Text)
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    manager_name: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, default="active")
 
 
@@ -49,4 +72,3 @@ class SalesRegionManager(Base, TenantScopedMixin):
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     order_index: Mapped[int] = mapped_column(Integer, default=0)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
-

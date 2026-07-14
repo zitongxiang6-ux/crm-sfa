@@ -13,23 +13,35 @@ from app.core.config import settings
 from app.db.session import get_db
 from app.models import (
     Customer,
+    Department,
     ExhibitionEvent,
     FollowUp,
     Lead,
     Opportunity,
     PotentialCustomer,
     ProjectRegistration,
+    Role,
+    User,
 )
 from app.schemas import (
+    AiQueryRequest,
     ApiResponse,
+    CustomerConvertRequest,
+    CustomerUpdate,
+    DepartmentCreate,
+    EmployeeCreate,
     ExhibitionEventCreate,
+    ExhibitionEventUpdate,
     FollowUpCreate,
     LeadRead,
+    LeadUpdate,
+    LoginRequest,
     ManualLeadCreate,
     OpportunityStageChangeRequest,
     ProjectRegistrationCreate,
     ProjectRegistrationRead,
     ReviewRegistrationRequest,
+    RoleCreate,
     ScanLeadCreate,
 )
 from app.services import (
@@ -38,6 +50,7 @@ from app.services import (
     assign_manager,
     audit_log,
     check_registration_duplicates,
+    ensure_system_identity,
     get_or_create_demo_tenant,
     match_region,
     project_fingerprint,
@@ -66,6 +79,131 @@ OPPORTUNITY_STAGE_PROBABILITIES: dict[str, Decimal] = {
     "negotiating": Decimal("0.80"),
     "contract_ready": Decimal("0.90"),
 }
+
+EVENT_STATUSES = {"scheduled", "active", "paused", "ended"}
+
+AI_STOP_WORDS = {
+    "查询",
+    "查找",
+    "查一下",
+    "帮我",
+    "看看",
+    "哪些",
+    "所有",
+    "列表",
+    "线索",
+    "客户",
+    "合作客户",
+    "潜在客户",
+    "项目",
+    "有项目",
+    "没有项目",
+    "多少",
+    "几个",
+    "数量",
+    "的",
+    "和",
+    "及",
+    "以及",
+}
+
+
+def parse_ai_query(query: str) -> dict[str, Any]:
+    normalized = query.strip()
+    target = "all"
+    if "线索" in normalized and "客户" not in normalized:
+        target = "leads"
+    elif "客户" in normalized and "线索" not in normalized:
+        target = "customers"
+
+    lead_status: str | None = None
+    if "新线索" in normalized:
+        lead_status = "new"
+    elif "已转商机" in normalized or "转商机" in normalized:
+        lead_status = "converted_to_opportunity"
+    elif "潜在" in normalized:
+        lead_status = "potential_customer"
+    elif "识别到项目" in normalized or "项目线索" in normalized or "有项目" in normalized:
+        lead_status = "project_identified"
+
+    customer_status: str | None = None
+    if "有效" in normalized or "合作" in normalized:
+        customer_status = "active"
+
+    keyword = normalized
+    for word in AI_STOP_WORDS:
+        keyword = keyword.replace(word, " ")
+    keyword = " ".join(keyword.split())
+    if len(keyword) < 2:
+        keyword = ""
+
+    return {
+        "target": target,
+        "keyword": keyword,
+        "lead_status": lead_status,
+        "customer_status": customer_status,
+        "has_project": "有项目" in normalized or "项目线索" in normalized,
+        "count_only": any(word in normalized for word in ["多少", "几个", "数量"]),
+        "limit": 8,
+    }
+
+
+def text_contains_keyword(values: list[Any], keyword: str) -> bool:
+    if not keyword:
+        return True
+    return keyword.lower() in " ".join(str(value or "") for value in values).lower()
+
+
+def lead_matches_ai_intent(lead: Lead, intent: dict[str, Any]) -> bool:
+    if (
+        intent["lead_status"]
+        and lead.ai_status != intent["lead_status"]
+        and lead.manual_status != intent["lead_status"]
+    ):
+        return False
+    if intent["has_project"] and not (lead.has_project or lead.ai_status == "project_identified"):
+        return False
+    return text_contains_keyword(
+        [
+            lead.contact_name,
+            lead.contact_phone,
+            lead.company_name,
+            lead.company_address,
+            lead.project_name,
+            lead.project_address,
+            lead.contractor_name,
+        ],
+        intent["keyword"],
+    )
+
+
+def customer_matches_ai_intent(customer: Customer, intent: dict[str, Any]) -> bool:
+    if intent["customer_status"] and customer.cooperation_status != intent["customer_status"]:
+        return False
+    return text_contains_keyword(
+        [
+            customer.name,
+            customer.short_name,
+            customer.company_address,
+            customer.contact_name,
+            customer.contact_phone,
+            customer.owner_name,
+        ],
+        intent["keyword"],
+    )
+
+
+def get_tenant_event_or_404(db: Session, tenant_id: UUID, event_id: UUID) -> ExhibitionEvent:
+    event = db.get(ExhibitionEvent, event_id)
+    if not event or event.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="exhibition event not found")
+    return event
+
+
+def validate_event_status(status: str) -> str:
+    if status not in EVENT_STATUSES:
+        raise HTTPException(status_code=400, detail=f"invalid event status: {status}")
+    return status
 
 
 def create_lead_record(
@@ -115,6 +253,145 @@ def create_lead_record(
     return lead
 
 
+def user_payload(db: Session, user: User) -> dict[str, Any]:
+    roles = []
+    if user.role_ids:
+        role_uuids = [UUID(role_id) for role_id in user.role_ids]
+        roles = db.scalars(select(Role).where(Role.id.in_(role_uuids))).all()
+    department = db.get(Department, user.department_id) if user.department_id else None
+    data = model_dict(user)
+    data["department"] = model_dict(department) if department else None
+    data["roles"] = [model_dict(role) for role in roles]
+    data["menu_permissions"] = sorted(
+        {permission for role in roles for permission in (role.menu_permissions or [])}
+    )
+    data.pop("password", None)
+    return data
+
+
+@router.post("/auth/login", response_model=ApiResponse)
+def login(payload: LoginRequest, db: Session = Depends(get_db)) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    tenant = db.get(Tenant, tenant_id)
+    if tenant:
+        ensure_system_identity(db, tenant)
+        db.flush()
+    user = db.scalar(
+        select(User).where(
+            User.tenant_id == tenant_id,
+            User.username == payload.username,
+            User.password == payload.password,
+            User.status == "active",
+        )
+    )
+    if not user:
+        raise HTTPException(status_code=401, detail="用户名或密码错误")
+    db.commit()
+    return ApiResponse(data={"user": user_payload(db, user)})
+
+
+@router.get("/system/departments", response_model=ApiResponse)
+def list_departments(db: Session = Depends(get_db)) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    rows = db.scalars(
+        select(Department)
+        .where(Department.tenant_id == tenant_id)
+        .order_by(Department.created_at.desc())
+    ).all()
+    return ApiResponse(data=[model_dict(row) for row in rows])
+
+
+@router.post("/system/departments", response_model=ApiResponse)
+def create_department(payload: DepartmentCreate, db: Session = Depends(get_db)) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    row = Department(tenant_id=tenant_id, **payload.model_dump())
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return ApiResponse(data=model_dict(row))
+
+
+@router.patch("/system/departments/{department_id}", response_model=ApiResponse)
+def update_department(
+    department_id: UUID, payload: DepartmentCreate, db: Session = Depends(get_db)
+) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    row = db.get(Department, department_id)
+    if not row or row.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="department not found")
+    for key, value in payload.model_dump().items():
+        setattr(row, key, value)
+    db.commit()
+    db.refresh(row)
+    return ApiResponse(data=model_dict(row))
+
+
+@router.get("/system/roles", response_model=ApiResponse)
+def list_roles(db: Session = Depends(get_db)) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    rows = db.scalars(
+        select(Role).where(Role.tenant_id == tenant_id).order_by(Role.created_at.desc())
+    ).all()
+    return ApiResponse(data=[model_dict(row) for row in rows])
+
+
+@router.post("/system/roles", response_model=ApiResponse)
+def create_role(payload: RoleCreate, db: Session = Depends(get_db)) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    row = Role(tenant_id=tenant_id, **payload.model_dump())
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return ApiResponse(data=model_dict(row))
+
+
+@router.patch("/system/roles/{role_id}", response_model=ApiResponse)
+def update_role(role_id: UUID, payload: RoleCreate, db: Session = Depends(get_db)) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    row = db.get(Role, role_id)
+    if not row or row.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="role not found")
+    for key, value in payload.model_dump().items():
+        setattr(row, key, value)
+    db.commit()
+    db.refresh(row)
+    return ApiResponse(data=model_dict(row))
+
+
+@router.get("/system/employees", response_model=ApiResponse)
+def list_employees(db: Session = Depends(get_db)) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    rows = db.scalars(
+        select(User).where(User.tenant_id == tenant_id).order_by(User.created_at.desc())
+    ).all()
+    return ApiResponse(data=[user_payload(db, row) for row in rows])
+
+
+@router.post("/system/employees", response_model=ApiResponse)
+def create_employee(payload: EmployeeCreate, db: Session = Depends(get_db)) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    row = User(tenant_id=tenant_id, role="employee", **payload.model_dump())
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return ApiResponse(data=user_payload(db, row))
+
+
+@router.patch("/system/employees/{employee_id}", response_model=ApiResponse)
+def update_employee(
+    employee_id: UUID, payload: EmployeeCreate, db: Session = Depends(get_db)
+) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    row = db.get(User, employee_id)
+    if not row or row.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="employee not found")
+    for key, value in payload.model_dump().items():
+        setattr(row, key, value)
+    db.commit()
+    db.refresh(row)
+    return ApiResponse(data=user_payload(db, row))
+
+
 @router.post("/dev/seed", response_model=ApiResponse)
 def seed_demo_data(db: Session = Depends(get_db)) -> ApiResponse:
     tenant = get_or_create_demo_tenant(db)
@@ -149,7 +426,9 @@ def create_exhibition_event(
     db: Session = Depends(get_db),
 ) -> ApiResponse:
     tenant_id = resolve_tenant_id(db)
-    event = ExhibitionEvent(tenant_id=tenant_id, **payload.model_dump())
+    event_data = payload.model_dump()
+    event_data["status"] = validate_event_status(event_data["status"])
+    event = ExhibitionEvent(tenant_id=tenant_id, **event_data)
     db.add(event)
     db.flush()
     audit_log(
@@ -165,12 +444,55 @@ def create_exhibition_event(
     return ApiResponse(data=model_dict(event))
 
 
+@router.patch("/exhibition-events/{event_id}", response_model=ApiResponse)
+def update_exhibition_event(
+    event_id: UUID,
+    payload: ExhibitionEventUpdate,
+    db: Session = Depends(get_db),
+) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    event = get_tenant_event_or_404(db, tenant_id, event_id)
+    before_data = model_dict(event)
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        if key == "status" and value is not None:
+            value = validate_event_status(value)
+        setattr(event, key, value)
+    audit_log(
+        db,
+        tenant_id=tenant_id,
+        action="update_exhibition_event",
+        target_type="exhibition_event",
+        target_id=event.id,
+        before_data={"name": before_data.get("name"), "status": before_data.get("status")},
+        after_data={"name": event.name, "status": event.status},
+    )
+    db.commit()
+    db.refresh(event)
+    return ApiResponse(data=model_dict(event))
+
+
+@router.delete("/exhibition-events/{event_id}", response_model=ApiResponse)
+def delete_exhibition_event(event_id: UUID, db: Session = Depends(get_db)) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    event = get_tenant_event_or_404(db, tenant_id, event_id)
+    before_data = {"name": event.name, "status": event.status}
+    db.delete(event)
+    audit_log(
+        db,
+        tenant_id=tenant_id,
+        action="delete_exhibition_event",
+        target_type="exhibition_event",
+        target_id=event_id,
+        before_data=before_data,
+    )
+    db.commit()
+    return ApiResponse(data={"deleted": True, "event_id": str(event_id)})
+
+
 @router.get("/exhibition-events/{event_id}/qr", response_model=ApiResponse)
 def get_exhibition_event_qr(event_id: UUID, db: Session = Depends(get_db)) -> ApiResponse:
     tenant_id = resolve_tenant_id(db)
-    event = db.get(ExhibitionEvent, event_id)
-    if not event or event.tenant_id != tenant_id:
-        raise HTTPException(status_code=404, detail="exhibition event not found")
+    event = get_tenant_event_or_404(db, tenant_id, event_id)
 
     scan_path = f"/scan/{event.id}"
     scan_url = f"{settings.web_public_base_url.rstrip('/')}{scan_path}"
@@ -188,9 +510,7 @@ def get_exhibition_event_qr(event_id: UUID, db: Session = Depends(get_db)) -> Ap
 @router.get("/public/exhibition-events/{event_id}", response_model=ApiResponse)
 def get_public_exhibition_event(event_id: UUID, db: Session = Depends(get_db)) -> ApiResponse:
     tenant_id = resolve_tenant_id(db)
-    event = db.get(ExhibitionEvent, event_id)
-    if not event or event.tenant_id != tenant_id:
-        raise HTTPException(status_code=404, detail="exhibition event not found")
+    event = get_tenant_event_or_404(db, tenant_id, event_id)
     return ApiResponse(data=model_dict(event))
 
 
@@ -201,11 +521,11 @@ def create_scan_lead(
     db: Session = Depends(get_db),
 ) -> ApiResponse:
     tenant_id = resolve_tenant_id(db)
-    event = db.get(ExhibitionEvent, event_id)
-    if not event or event.tenant_id != tenant_id:
-        raise HTTPException(status_code=404, detail="exhibition event not found")
+    event = get_tenant_event_or_404(db, tenant_id, event_id)
 
-    lead = create_lead_record(db, tenant_id=tenant_id, payload=payload, source="exhibition_qr", event=event)
+    lead = create_lead_record(
+        db, tenant_id=tenant_id, payload=payload, source="exhibition_retained_file", event=event
+    )
     db.flush()
     audit_log(
         db,
@@ -213,7 +533,10 @@ def create_scan_lead(
         action="create_lead_from_exhibition_scan",
         target_type="lead",
         target_id=lead.id,
-        after_data={"owner_id": str(lead.owner_id) if lead.owner_id else None, "ai_status": lead.ai_status},
+        after_data={
+            "owner_id": str(lead.owner_id) if lead.owner_id else None,
+            "ai_status": lead.ai_status,
+        },
     )
     db.commit()
     db.refresh(lead)
@@ -226,7 +549,7 @@ def create_manual_lead(
     db: Session = Depends(get_db),
 ) -> ApiResponse:
     tenant_id = resolve_tenant_id(db)
-    lead = create_lead_record(db, tenant_id=tenant_id, payload=payload, source="manual")
+    lead = create_lead_record(db, tenant_id=tenant_id, payload=payload, source=payload.source)
     db.flush()
     audit_log(
         db,
@@ -234,7 +557,10 @@ def create_manual_lead(
         action="create_manual_lead",
         target_type="lead",
         target_id=lead.id,
-        after_data={"owner_id": str(lead.owner_id) if lead.owner_id else None, "ai_status": lead.ai_status},
+        after_data={
+            "owner_id": str(lead.owner_id) if lead.owner_id else None,
+            "ai_status": lead.ai_status,
+        },
     )
     db.commit()
     db.refresh(lead)
@@ -257,6 +583,53 @@ def get_lead(lead_id: UUID, db: Session = Depends(get_db)) -> ApiResponse:
     if not lead or lead.tenant_id != tenant_id:
         raise HTTPException(status_code=404, detail="lead not found")
     return ApiResponse(data=LeadRead.model_validate(lead))
+
+
+@router.patch("/leads/{lead_id}", response_model=ApiResponse)
+def update_lead(lead_id: UUID, payload: LeadUpdate, db: Session = Depends(get_db)) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    lead = db.get(Lead, lead_id)
+    if not lead or lead.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="lead not found")
+    before_data = {"company_name": lead.company_name, "manual_status": lead.manual_status}
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        setattr(lead, key, value)
+    lead.ai_status = ai_status_for_lead(lead.has_project, lead.project_address, lead.budget_amount)
+    lead.quality_score = quality_for_lead(
+        lead.has_project, lead.project_address, lead.budget_amount
+    )
+    audit_log(
+        db,
+        tenant_id=tenant_id,
+        action="update_lead",
+        target_type="lead",
+        target_id=lead.id,
+        before_data=before_data,
+        after_data={"company_name": lead.company_name, "ai_status": lead.ai_status},
+    )
+    db.commit()
+    db.refresh(lead)
+    return ApiResponse(data=LeadRead.model_validate(lead))
+
+
+@router.delete("/leads/{lead_id}", response_model=ApiResponse)
+def delete_lead(lead_id: UUID, db: Session = Depends(get_db)) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    lead = db.get(Lead, lead_id)
+    if not lead or lead.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="lead not found")
+    before_data = {"company_name": lead.company_name, "contact_phone": lead.contact_phone}
+    db.delete(lead)
+    audit_log(
+        db,
+        tenant_id=tenant_id,
+        action="delete_lead",
+        target_type="lead",
+        target_id=lead_id,
+        before_data=before_data,
+    )
+    db.commit()
+    return ApiResponse(data={"deleted": True, "lead_id": str(lead_id)})
 
 
 @router.post("/leads/{lead_id}/follow-ups", response_model=ApiResponse)
@@ -291,6 +664,24 @@ def create_follow_up(
     db.commit()
     db.refresh(follow_up)
     return ApiResponse(data=model_dict(follow_up))
+
+
+@router.get("/leads/{lead_id}/follow-ups", response_model=ApiResponse)
+def list_lead_follow_ups(lead_id: UUID, db: Session = Depends(get_db)) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    lead = db.get(Lead, lead_id)
+    if not lead or lead.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="lead not found")
+    rows = db.scalars(
+        select(FollowUp)
+        .where(
+            FollowUp.tenant_id == tenant_id,
+            FollowUp.target_type == "lead",
+            FollowUp.target_id == lead.id,
+        )
+        .order_by(FollowUp.created_at.desc())
+    ).all()
+    return ApiResponse(data=[model_dict(item) for item in rows])
 
 
 @router.post("/leads/{lead_id}/project-registrations", response_model=ApiResponse)
@@ -344,7 +735,9 @@ def list_project_registrations(db: Session = Depends(get_db)) -> ApiResponse:
 
 
 @router.post("/project-registrations/{registration_id}/submit", response_model=ApiResponse)
-def submit_project_registration(registration_id: UUID, db: Session = Depends(get_db)) -> ApiResponse:
+def submit_project_registration(
+    registration_id: UUID, db: Session = Depends(get_db)
+) -> ApiResponse:
     tenant_id = resolve_tenant_id(db)
     registration = db.get(ProjectRegistration, registration_id)
     if not registration or registration.tenant_id != tenant_id:
@@ -364,7 +757,9 @@ def submit_project_registration(registration_id: UUID, db: Session = Depends(get
     return ApiResponse(data=ProjectRegistrationRead.model_validate(registration))
 
 
-@router.post("/project-registrations/{registration_id}/check-duplicates", response_model=ApiResponse)
+@router.post(
+    "/project-registrations/{registration_id}/check-duplicates", response_model=ApiResponse
+)
 def check_duplicates(registration_id: UUID, db: Session = Depends(get_db)) -> ApiResponse:
     tenant_id = resolve_tenant_id(db)
     registration = db.get(ProjectRegistration, registration_id)
@@ -389,16 +784,13 @@ def review_registration(
     if payload.decision == "approved":
         result: Any = approve_registration(db, tenant_id, registration)
         action = "approve_project_registration"
-    elif payload.decision == "needs_more_info":
-        registration.status = "needs_more_info"
-        registration.reviewed_at = datetime.now(timezone.utc)
-        result = registration
-        action = "request_project_registration_more_info"
     elif payload.decision == "rejected":
-        result = reject_registration_to_potential_customer(db, tenant_id, registration, payload.comment)
+        result = reject_registration_to_potential_customer(
+            db, tenant_id, registration, payload.comment
+        )
         action = "reject_project_registration"
     else:
-        raise HTTPException(status_code=400, detail="decision must be approved, rejected or needs_more_info")
+        raise HTTPException(status_code=400, detail="decision must be approved or rejected")
 
     audit_log(
         db,
@@ -456,7 +848,9 @@ def change_opportunity_stage(
         "negotiating",
         "contract_ready",
     }
-    opportunity.quote_status = "quoted" if payload.stage in {"quoted", "negotiating", "contract_ready"} else None
+    opportunity.quote_status = (
+        "quoted" if payload.stage in {"quoted", "negotiating", "contract_ready"} else None
+    )
     opportunity.contract_ready = payload.stage == "contract_ready"
     audit_log(
         db,
@@ -472,7 +866,11 @@ def change_opportunity_stage(
 
 
 @router.post("/opportunities/{opportunity_id}/convert-to-customer", response_model=ApiResponse)
-def convert_opportunity_to_customer(opportunity_id: UUID, db: Session = Depends(get_db)) -> ApiResponse:
+def convert_opportunity_to_customer(
+    opportunity_id: UUID,
+    payload: CustomerConvertRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse:
     tenant_id = resolve_tenant_id(db)
     opportunity = db.get(Opportunity, opportunity_id)
     if not opportunity or opportunity.tenant_id != tenant_id:
@@ -483,7 +881,9 @@ def convert_opportunity_to_customer(opportunity_id: UUID, db: Session = Depends(
             raise HTTPException(status_code=404, detail="customer not found")
         return ApiResponse(data=model_dict(customer))
     if not opportunity.contract_ready and opportunity.stage != "contract_ready":
-        raise HTTPException(status_code=400, detail="opportunity must be contract_ready before conversion")
+        raise HTTPException(
+            status_code=400, detail="opportunity must be contract_ready before conversion"
+        )
 
     lead = db.get(Lead, opportunity.lead_id) if opportunity.lead_id else None
     registration = (
@@ -494,8 +894,24 @@ def convert_opportunity_to_customer(opportunity_id: UUID, db: Session = Depends(
     customer = Customer(
         tenant_id=tenant_id,
         owner_id=opportunity.owner_id,
-        name=lead.company_name if lead else opportunity.name,
-        company_address=lead.company_address if lead else None,
+        owner_name=payload.owner_name,
+        name=payload.name,
+        legal_representative=payload.legal_representative,
+        short_name=payload.short_name,
+        common_currency=payload.common_currency,
+        registered_capital=payload.registered_capital,
+        registered_capital_currency=payload.registered_capital_currency,
+        contact_name=payload.contact_name,
+        contact_title=payload.contact_title,
+        contact_phone=payload.contact_phone,
+        contact_email=payload.contact_email,
+        contact_region=payload.contact_region,
+        contact_detail_address=payload.contact_detail_address,
+        registered_region=payload.registered_region,
+        registered_detail_address=payload.registered_detail_address,
+        business_license_url=payload.business_license_url,
+        city=payload.contact_region,
+        company_address=payload.contact_detail_address,
         created_from_lead_id=opportunity.lead_id,
         created_from_registration_id=opportunity.registration_id,
         created_from_opportunity_id=opportunity.id,
@@ -531,13 +947,177 @@ def list_customers(db: Session = Depends(get_db)) -> ApiResponse:
     return ApiResponse(data=[model_dict(item) for item in rows])
 
 
+@router.post("/ai/query", response_model=ApiResponse)
+def ai_query(payload: AiQueryRequest, db: Session = Depends(get_db)) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    intent = parse_ai_query(payload.query)
+    limit = intent["limit"]
+
+    lead_results: list[dict[str, Any]] = []
+    customer_results: list[dict[str, Any]] = []
+
+    if intent["target"] in {"all", "leads"}:
+        leads = db.scalars(
+            select(Lead).where(Lead.tenant_id == tenant_id).order_by(Lead.created_at.desc())
+        ).all()
+        matched_leads = [lead for lead in leads if lead_matches_ai_intent(lead, intent)]
+        lead_results = [
+            {
+                "id": str(lead.id),
+                "type": "lead",
+                "title": lead.company_name,
+                "subtitle": f"{lead.contact_name} / {lead.contact_phone}",
+                "status": lead.ai_status,
+                "status_label": lead.ai_status,
+                "summary": lead.project_name or lead.company_address,
+                "amount": decimal_to_float(lead.budget_amount),
+            }
+            for lead in matched_leads[:limit]
+        ]
+        intent["lead_total"] = len(matched_leads)
+
+    if intent["target"] in {"all", "customers"}:
+        customers = db.scalars(
+            select(Customer)
+            .where(Customer.tenant_id == tenant_id)
+            .order_by(Customer.created_at.desc())
+        ).all()
+        matched_customers = [
+            customer for customer in customers if customer_matches_ai_intent(customer, intent)
+        ]
+        customer_results = [
+            {
+                "id": str(customer.id),
+                "type": "customer",
+                "title": customer.name,
+                "subtitle": customer.contact_name or customer.owner_name or "未填写联系人",
+                "status": customer.cooperation_status,
+                "status_label": customer.cooperation_status,
+                "summary": customer.company_address or customer.contact_detail_address,
+                "amount": decimal_to_float(customer.registered_capital),
+            }
+            for customer in matched_customers[:limit]
+        ]
+        intent["customer_total"] = len(matched_customers)
+
+    result_parts: list[str] = []
+    if intent["target"] in {"all", "leads"}:
+        result_parts.append(f"线索 {intent.get('lead_total', 0)} 条")
+    if intent["target"] in {"all", "customers"}:
+        result_parts.append(f"客户 {intent.get('customer_total', 0)} 个")
+    answer = f"我按你的问题检索到：{'，'.join(result_parts)}。"
+    if not lead_results and not customer_results:
+        answer += "当前没有匹配记录，可以换一个客户名称、城市、联系人或状态再查。"
+
+    return ApiResponse(
+        data={
+            "answer": answer,
+            "intent": intent,
+            "results": lead_results + customer_results,
+            "next_steps": [
+                "后续接入大模型时，用 LLM 将自然语言转换为 intent JSON。",
+                "保留当前白名单查询层，避免大模型直接拼 SQL。",
+                "可以继续扩展到商机、项目报备和跟进记录查询。",
+            ],
+        }
+    )
+
+
+@router.patch("/customers/{customer_id}", response_model=ApiResponse)
+def update_customer(
+    customer_id: UUID, payload: CustomerUpdate, db: Session = Depends(get_db)
+) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    customer = db.get(Customer, customer_id)
+    if not customer or customer.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="customer not found")
+    before_data = {"name": customer.name, "owner_name": customer.owner_name}
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        setattr(customer, key, value)
+    if payload.contact_region is not None:
+        customer.city = payload.contact_region
+    if payload.contact_detail_address is not None:
+        customer.company_address = payload.contact_detail_address
+    audit_log(
+        db,
+        tenant_id=tenant_id,
+        action="update_customer",
+        target_type="customer",
+        target_id=customer.id,
+        before_data=before_data,
+        after_data={"name": customer.name, "owner_name": customer.owner_name},
+    )
+    db.commit()
+    db.refresh(customer)
+    return ApiResponse(data=model_dict(customer))
+
+
+@router.get("/customers/{customer_id}/lifecycle", response_model=ApiResponse)
+def get_customer_lifecycle(customer_id: UUID, db: Session = Depends(get_db)) -> ApiResponse:
+    tenant_id = resolve_tenant_id(db)
+    customer = db.get(Customer, customer_id)
+    if not customer or customer.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="customer not found")
+
+    items: list[dict[str, Any]] = [
+        {
+            "stage": "customer",
+            "title": "转为客户",
+            "status": customer.cooperation_status,
+            "occurred_at": customer.created_at,
+            "description": f"{customer.name} 已进入客户池",
+        }
+    ]
+    if customer.created_from_lead_id:
+        lead = db.get(Lead, customer.created_from_lead_id)
+        if lead and lead.tenant_id == tenant_id:
+            items.append(
+                {
+                    "stage": "lead",
+                    "title": "线索创建",
+                    "status": lead.manual_status,
+                    "occurred_at": lead.created_at,
+                    "description": f"{lead.company_name} / {lead.contact_name} / {lead.contact_phone}",
+                }
+            )
+    if customer.created_from_registration_id:
+        registration = db.get(ProjectRegistration, customer.created_from_registration_id)
+        if registration and registration.tenant_id == tenant_id:
+            items.append(
+                {
+                    "stage": "registration",
+                    "title": "项目报备",
+                    "status": registration.status,
+                    "occurred_at": registration.submitted_at or registration.created_at,
+                    "description": f"{registration.project_name} / {registration.contractor_name}",
+                }
+            )
+    if customer.created_from_opportunity_id:
+        opportunity = db.get(Opportunity, customer.created_from_opportunity_id)
+        if opportunity and opportunity.tenant_id == tenant_id:
+            items.append(
+                {
+                    "stage": "opportunity",
+                    "title": "商机推进",
+                    "status": opportunity.stage,
+                    "occurred_at": opportunity.updated_at,
+                    "description": f"{opportunity.name} / {opportunity.estimated_amount or 0}",
+                }
+            )
+
+    items.sort(key=lambda item: item["occurred_at"] or datetime.min.replace(tzinfo=timezone.utc))
+    return ApiResponse(data={"customer": model_dict(customer), "items": items})
+
+
 @router.get("/dashboards/mvp-summary", response_model=ApiResponse)
 def dashboard_summary(db: Session = Depends(get_db)) -> ApiResponse:
     tenant_id = resolve_tenant_id(db)
 
     def count(model: Any, *where: Any) -> int:
         return int(
-            db.scalar(select(func.count()).select_from(model).where(model.tenant_id == tenant_id, *where))
+            db.scalar(
+                select(func.count()).select_from(model).where(model.tenant_id == tenant_id, *where)
+            )
             or 0
         )
 
@@ -550,7 +1130,9 @@ def dashboard_summary(db: Session = Depends(get_db)) -> ApiResponse:
         "project_registrations": total_registrations,
         "pending_reviews": submitted,
         "approved_registrations": approved,
-        "registration_pass_rate": round(approved / total_registrations, 2) if total_registrations else 0,
+        "registration_pass_rate": round(approved / total_registrations, 2)
+        if total_registrations
+        else 0,
         "potential_customers": count(PotentialCustomer),
         "opportunities": count(Opportunity),
         "customers": count(Customer),

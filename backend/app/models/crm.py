@@ -21,6 +21,7 @@ class ExhibitionEvent(Base, TenantScopedMixin):
     venue: Mapped[str | None] = mapped_column(Text)
     start_date: Mapped[date | None] = mapped_column(Date)
     end_date: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(Text, default="scheduled")
     qr_code_id: Mapped[str | None] = mapped_column(Text)
     default_region_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
@@ -28,7 +29,7 @@ class ExhibitionEvent(Base, TenantScopedMixin):
 class Lead(Base, TenantScopedMixin):
     __tablename__ = "leads"
 
-    source: Mapped[str] = mapped_column(Text, default="exhibition_qr")
+    source: Mapped[str] = mapped_column(Text, default="exhibition_retained_file")
     exhibition_event_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     qr_scan_id: Mapped[str | None] = mapped_column(Text)
     region_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
@@ -76,6 +77,14 @@ class ProjectRegistration(Base, TenantScopedMixin):
     project_name: Mapped[str] = mapped_column(Text)
     project_address: Mapped[str] = mapped_column(Text)
     contractor_name: Mapped[str] = mapped_column(Text)
+    project_contact_name: Mapped[str | None] = mapped_column(Text)
+    project_contact_phone: Mapped[str | None] = mapped_column(Text)
+    project_detail_address: Mapped[str | None] = mapped_column(Text)
+    project_source: Mapped[str | None] = mapped_column(Text)
+    business_type: Mapped[str | None] = mapped_column(Text)
+    designer_name: Mapped[str | None] = mapped_column(Text)
+    proprietor_name: Mapped[str | None] = mapped_column(Text)
+    project_description: Mapped[str | None] = mapped_column(Text)
     owner_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     reviewer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     status: Mapped[str] = mapped_column(Text, default="draft")
@@ -132,7 +141,22 @@ class Customer(Base, TenantScopedMixin):
     __tablename__ = "customers"
 
     owner_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    owner_name: Mapped[str | None] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
+    legal_representative: Mapped[str | None] = mapped_column(Text)
+    short_name: Mapped[str | None] = mapped_column(Text)
+    common_currency: Mapped[str | None] = mapped_column(Text)
+    registered_capital: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    registered_capital_currency: Mapped[str | None] = mapped_column(Text)
+    contact_name: Mapped[str | None] = mapped_column(Text)
+    contact_title: Mapped[str | None] = mapped_column(Text)
+    contact_phone: Mapped[str | None] = mapped_column(Text)
+    contact_email: Mapped[str | None] = mapped_column(Text)
+    contact_region: Mapped[str | None] = mapped_column(Text)
+    contact_detail_address: Mapped[str | None] = mapped_column(Text)
+    registered_region: Mapped[str | None] = mapped_column(Text)
+    registered_detail_address: Mapped[str | None] = mapped_column(Text)
+    business_license_url: Mapped[str | None] = mapped_column(Text)
     customer_type: Mapped[str] = mapped_column(Text, default="project_customer")
     city: Mapped[str | None] = mapped_column(Text)
     company_address: Mapped[str | None] = mapped_column(Text)
@@ -140,4 +164,3 @@ class Customer(Base, TenantScopedMixin):
     created_from_lead_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     created_from_registration_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     created_from_opportunity_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
-
