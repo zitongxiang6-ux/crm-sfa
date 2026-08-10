@@ -76,3 +76,11 @@ npm.cmd run build
 - `scripts/`: Local setup, migration, and start scripts.
 
 All project dependency caches are configured to stay under `D:\projects\CRM SFA\.cache` where possible.
+
+## Versioning
+
+Current version: `0.2.0`
+
+- Release history: [`CHANGELOG.md`](CHANGELOG.md)
+- Branch and release workflow: [`docs/version-management.md`](docs/version-management.md)
+- Version source: [`VERSION`](VERSION)

@@ -27,6 +27,9 @@ pnpm-debug.log*
 Thumbs.db
 .idea/
 .vscode/
+~$*.docx
+~$*.xlsx
+~$*.pptx
 
 # Local data
 *.sqlite
