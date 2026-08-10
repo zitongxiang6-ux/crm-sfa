@@ -14,6 +14,7 @@ import {
   Edit3,
   Home as HomeIcon,
   Loader2,
+  LogOut,
   MessageCircle,
   PanelRightClose,
   Phone,
@@ -185,11 +186,19 @@ type Employee = {
   department?: Department | null;
   role_ids: string[];
   roles: Role[];
+  role: string;
   status: string;
 };
 
 type SessionUser = Employee & {
   menu_permissions: string[];
+};
+
+type LoginResponse = {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  user: SessionUser;
 };
 type FollowUp = {
   id: string;
@@ -334,14 +343,30 @@ type AiQueryResponse = {
   next_steps: string[];
 };
 
-const menuItems: Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode; group?: string }> = [
-  { id: "workbench", label: "首页", icon: <HomeIcon size={18} /> },
-  { id: "events", label: "展会活动管理", icon: <CalendarDays size={18} /> },
-  { id: "leads", label: "线索池", icon: <Users size={18} /> },
-  { id: "opportunities", label: "商机池", icon: <BadgeCheck size={18} /> },
-  { id: "customers", label: "客户池", icon: <Building2 size={18} /> },
-  { id: "registrations", label: "项目管理", icon: <BriefcaseBusiness size={18} /> },
+const menuItems: Array<{
+  id: WorkspaceTab;
+  label: string;
+  icon: React.ReactNode;
+  permission: string;
+  group?: "系统设置";
+}> = [
+  { id: "workbench", label: "首页", icon: <HomeIcon size={18} />, permission: "workbench" },
+  { id: "events", label: "展会活动管理", icon: <CalendarDays size={18} />, permission: "events" },
+  { id: "leads", label: "线索池", icon: <Users size={18} />, permission: "leads" },
+  { id: "opportunities", label: "商机池", icon: <BadgeCheck size={18} />, permission: "opportunities" },
+  { id: "customers", label: "客户池", icon: <Building2 size={18} />, permission: "customers" },
+  { id: "registrations", label: "项目管理", icon: <BriefcaseBusiness size={18} />, permission: "registrations" },
+  { id: "employees", label: "员工管理", icon: <UserCog size={18} />, permission: "settings.employees", group: "系统设置" },
+  { id: "roles", label: "角色管理", icon: <ShieldCheck size={18} />, permission: "settings.roles", group: "系统设置" },
+  { id: "departments", label: "部门管理", icon: <Building2 size={18} />, permission: "settings.departments", group: "系统设置" },
 ];
+
+const systemPermissionOptions = menuItems.map((item) => ({
+  value: item.permission,
+  label: item.group ? `${item.group} / ${item.label}` : item.label,
+}));
+
+const AUTH_TOKEN_KEY = "crm-sfa-access-token";
 
 const initialSummary: Summary = {
   leads: 0,
@@ -422,6 +447,32 @@ const initialCustomerForm: CustomerFormState = {
   registered_detail_address: "",
   business_license_url: "",
   owner_name: "",
+};
+
+const initialEmployeeForm: EmployeeFormState = {
+  username: "",
+  password: "",
+  name: "",
+  phone: "",
+  email: "",
+  department_id: "",
+  role_ids: [],
+  status: "active",
+};
+
+const initialRoleForm: RoleFormState = {
+  name: "",
+  code: "",
+  description: "",
+  menu_permissions: [],
+  status: "active",
+};
+
+const initialDepartmentForm: DepartmentFormState = {
+  name: "",
+  manager_name: "",
+  parent_id: "",
+  status: "active",
 };
 
 const leadSourceOptions = [
@@ -604,6 +655,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: {
         "Content-Type": "application/json",
+        ...(typeof window !== "undefined" && window.sessionStorage.getItem(AUTH_TOKEN_KEY)
+          ? { Authorization: `Bearer ${window.sessionStorage.getItem(AUTH_TOKEN_KEY)}` }
+          : {}),
         ...(init?.headers ?? {}),
       },
     });
@@ -611,7 +665,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(apiConnectionError(error));
   }
   if (!response.ok) {
-    const message = await response.text();
+    const rawMessage = await response.text();
+    let message = rawMessage;
+    try {
+      const parsed = JSON.parse(rawMessage) as { detail?: string };
+      message = parsed.detail || rawMessage;
+    } catch {
+      // Keep the original response when it is not JSON.
+    }
+    if (response.status === 401 && typeof window !== "undefined") {
+      window.sessionStorage.removeItem(AUTH_TOKEN_KEY);
+      window.dispatchEvent(new Event("crm-auth-expired"));
+    }
     throw new Error(message || `HTTP ${response.status}`);
   }
   const payload = (await response.json()) as ApiResponse<T>;
@@ -729,6 +794,10 @@ function formatAiQueryReply(data: AiQueryResponse) {
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("workbench");
+  const [sessionUser, setSessionUser] = useState<SessionUser | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [loginForm, setLoginForm] = useState<LoginFormState>({ username: "", password: "" });
+  const [loginError, setLoginError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -740,6 +809,9 @@ export default function Home() {
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [potentialCustomers, setPotentialCustomers] = useState<PotentialCustomer[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
   const [manualLeadForm, setManualLeadForm] = useState<LeadFormState>(initialLeadForm);
   const [eventForm, setEventForm] = useState<EventFormState>(initialEventForm);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
@@ -762,19 +834,37 @@ export default function Home() {
   const workbenchRegistrations = registrations;
   const workbenchOpportunities = opportunities;
 
+  function canAccess(permission: string) {
+    return sessionUser?.role === "admin" || sessionUser?.menu_permissions.includes(permission) || false;
+  }
+
   async function refresh() {
     setLoading(true);
     setError(null);
     try {
-      const [summaryData, eventData, leadData, registrationData, opportunityData, potentialData, customerData] =
+      const [
+        summaryData,
+        eventData,
+        leadData,
+        registrationData,
+        opportunityData,
+        potentialData,
+        customerData,
+        employeeData,
+        roleData,
+        departmentData,
+      ] =
         await Promise.all([
-          request<Summary>("/api/v1/dashboards/mvp-summary"),
-          request<EventRow[]>("/api/v1/exhibition-events"),
-          request<Lead[]>("/api/v1/leads"),
-          request<Registration[]>("/api/v1/project-registrations"),
-          request<Opportunity[]>("/api/v1/opportunities"),
-          request<PotentialCustomer[]>("/api/v1/potential-customers"),
-          request<Customer[]>("/api/v1/customers"),
+          canAccess("workbench") ? request<Summary>("/api/v1/dashboards/mvp-summary") : Promise.resolve(initialSummary),
+          canAccess("events") ? request<EventRow[]>("/api/v1/exhibition-events") : Promise.resolve([]),
+          canAccess("leads") ? request<Lead[]>("/api/v1/leads") : Promise.resolve([]),
+          canAccess("registrations") ? request<Registration[]>("/api/v1/project-registrations") : Promise.resolve([]),
+          canAccess("opportunities") ? request<Opportunity[]>("/api/v1/opportunities") : Promise.resolve([]),
+          canAccess("customers") ? request<PotentialCustomer[]>("/api/v1/potential-customers") : Promise.resolve([]),
+          canAccess("customers") ? request<Customer[]>("/api/v1/customers") : Promise.resolve([]),
+          canAccess("settings.employees") ? request<Employee[]>("/api/v1/system/employees") : Promise.resolve([]),
+          canAccess("settings.roles") || canAccess("settings.employees") ? request<Role[]>("/api/v1/system/roles") : Promise.resolve([]),
+          canAccess("settings.departments") || canAccess("settings.employees") ? request<Department[]>("/api/v1/system/departments") : Promise.resolve([]),
         ]);
       setSummary(summaryData);
       setEvents(eventData);
@@ -783,6 +873,9 @@ export default function Home() {
       setOpportunities(opportunityData);
       setPotentialCustomers(potentialData);
       setCustomers(customerData);
+      setEmployees(employeeData);
+      setRoles(roleData);
+      setDepartments(departmentData);
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : "加载失败");
     } finally {
@@ -791,8 +884,128 @@ export default function Home() {
   }
 
   useEffect(() => {
-    refresh();
+    const token = window.sessionStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token) {
+      setAuthChecking(false);
+      return;
+    }
+    request<{ user: SessionUser }>("/api/v1/auth/me")
+      .then((data) => setSessionUser(data.user))
+      .catch(() => setSessionUser(null))
+      .finally(() => setAuthChecking(false));
   }, []);
+
+  useEffect(() => {
+    const handleExpired = () => {
+      setSessionUser(null);
+      setAuthChecking(false);
+      setLoginError("登录状态已失效，请重新登录");
+    };
+    window.addEventListener("crm-auth-expired", handleExpired);
+    return () => window.removeEventListener("crm-auth-expired", handleExpired);
+  }, []);
+
+  useEffect(() => {
+    if (!sessionUser) {
+      return;
+    }
+    const availableMenus = menuItems.filter(
+      (item) => sessionUser.role === "admin" || sessionUser.menu_permissions.includes(item.permission),
+    );
+    if (!availableMenus.some((item) => item.id === activeTab)) {
+      setActiveTab(availableMenus[0]?.id ?? "workbench");
+    }
+    refresh();
+  }, [sessionUser]);
+
+  async function login(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving("login");
+    setLoginError(null);
+    try {
+      const data = await request<LoginResponse>("/api/v1/auth/login", {
+        method: "POST",
+        body: JSON.stringify(loginForm),
+      });
+      window.sessionStorage.setItem(AUTH_TOKEN_KEY, data.access_token);
+      setSessionUser(data.user);
+      setLoginForm({ username: "", password: "" });
+    } catch (nextError) {
+      setLoginError(nextError instanceof Error ? nextError.message : "登录失败");
+    } finally {
+      setSaving(null);
+      setAuthChecking(false);
+    }
+  }
+
+  function logout() {
+    window.sessionStorage.removeItem(AUTH_TOKEN_KEY);
+    setSessionUser(null);
+    setActiveTab("workbench");
+    setError(null);
+  }
+
+  async function saveEmployee(form: EmployeeFormState, employeeId?: string) {
+    setSaving(employeeId ? `employee-${employeeId}` : "employee-new");
+    setError(null);
+    try {
+      await request(employeeId ? `/api/v1/system/employees/${employeeId}` : "/api/v1/system/employees", {
+        method: employeeId ? "PATCH" : "POST",
+        body: JSON.stringify({
+          ...form,
+          password: form.password || (employeeId ? null : ""),
+          department_id: form.department_id || null,
+        }),
+      });
+      await refresh();
+    } catch (nextError) {
+      setError(nextError instanceof Error ? nextError.message : "保存员工失败");
+      throw nextError;
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function saveRole(form: RoleFormState, roleId?: string) {
+    setSaving(roleId ? `role-${roleId}` : "role-new");
+    setError(null);
+    try {
+      await request(roleId ? `/api/v1/system/roles/${roleId}` : "/api/v1/system/roles", {
+        method: roleId ? "PATCH" : "POST",
+        body: JSON.stringify(form),
+      });
+      await refresh();
+    } catch (nextError) {
+      setError(nextError instanceof Error ? nextError.message : "保存角色失败");
+      throw nextError;
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function saveDepartment(form: DepartmentFormState, departmentId?: string) {
+    setSaving(departmentId ? `department-${departmentId}` : "department-new");
+    setError(null);
+    try {
+      await request(
+        departmentId ? `/api/v1/system/departments/${departmentId}` : "/api/v1/system/departments",
+        {
+          method: departmentId ? "PATCH" : "POST",
+          body: JSON.stringify({
+            ...form,
+            parent_id: form.parent_id || null,
+            manager_name: form.manager_name || null,
+          }),
+        },
+      );
+      await refresh();
+    } catch (nextError) {
+      setError(nextError instanceof Error ? nextError.message : "保存部门失败");
+      throw nextError;
+    } finally {
+      setSaving(null);
+    }
+  }
 
   async function createEvent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1104,9 +1317,32 @@ export default function Home() {
     }
   }
 
+  if (authChecking) {
+    return (
+      <main className="login-shell">
+        <div className="login-loading">
+          <Loader2 className="spin" size={24} />
+          <span>正在校验登录状态</span>
+        </div>
+      </main>
+    );
+  }
+
+  if (!sessionUser) {
+    return (
+      <LoginPage
+        form={loginForm}
+        setForm={setLoginForm}
+        error={loginError}
+        saving={saving === "login"}
+        onSubmit={login}
+      />
+    );
+  }
+
   return (
     <main className="app-layout">
-      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
+      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} user={sessionUser} onLogout={logout} />
       <section className="shell">
         {isWorkbench ? (
           <header className="topbar">
@@ -1188,6 +1424,24 @@ export default function Home() {
           {activeTab === "customers" ? (
             <CustomerList customers={customers} potentialCustomers={potentialCustomers} saving={saving} updateCustomer={updateCustomer} />
           ) : null}
+
+          {activeTab === "employees" ? (
+            <EmployeeManager
+              employees={employees}
+              roles={roles}
+              departments={departments}
+              saving={saving}
+              onSave={saveEmployee}
+            />
+          ) : null}
+
+          {activeTab === "roles" ? (
+            <RoleManager roles={roles} saving={saving} onSave={saveRole} />
+          ) : null}
+
+          {activeTab === "departments" ? (
+            <DepartmentManager departments={departments} saving={saving} onSave={saveDepartment} />
+          ) : null}
         </section>
 
         {aiOpen ? (
@@ -1247,6 +1501,69 @@ export default function Home() {
           />
         </Modal>
       ) : null}
+    </main>
+  );
+}
+
+function LoginPage({
+  form,
+  setForm,
+  error,
+  saving,
+  onSubmit,
+}: {
+  form: LoginFormState;
+  setForm: (form: LoginFormState) => void;
+  error: string | null;
+  saving: boolean;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void | Promise<void>;
+}) {
+  return (
+    <main className="login-shell">
+      <section className="login-brand-panel">
+        <div className="login-brand-mark">AI</div>
+        <p>智能家居行业</p>
+        <h1>CRM SFA</h1>
+        <span>统一管理线索、商机、客户与项目全生命周期</span>
+      </section>
+      <section className="login-form-panel">
+        <div className="login-form-heading">
+          <span className="login-icon"><ShieldCheck size={22} /></span>
+          <div>
+            <h2>登录工作台</h2>
+            <p>请输入系统管理员分配的账号</p>
+          </div>
+        </div>
+        {error ? <div className="notice error">{error}</div> : null}
+        <form className="login-form" onSubmit={onSubmit}>
+          <label className="field">
+            <span>登录账号</span>
+            <input
+              required
+              autoComplete="username"
+              value={form.username}
+              onChange={(event) => setForm({ ...form, username: event.target.value })}
+              placeholder="请输入账号"
+            />
+          </label>
+          <label className="field">
+            <span>登录密码</span>
+            <input
+              required
+              type="password"
+              autoComplete="current-password"
+              value={form.password}
+              onChange={(event) => setForm({ ...form, password: event.target.value })}
+              placeholder="请输入密码"
+            />
+          </label>
+          <button className="primary-action login-submit" type="submit" disabled={saving}>
+            {saving ? <Loader2 className="spin" size={17} /> : <ShieldCheck size={17} />}
+            登录系统
+          </button>
+        </form>
+        <p className="login-default-account">初始管理员账号：admin&nbsp;&nbsp;密码：admin</p>
+      </section>
     </main>
   );
 }
@@ -1413,10 +1730,34 @@ function leadSourceLabel(lead: Lead, events: EventRow[] = []) {
 function Sidebar({
   activeTab,
   setActiveTab,
+  user,
+  onLogout,
 }: {
   activeTab: WorkspaceTab;
   setActiveTab: (tab: WorkspaceTab) => void;
+  user: SessionUser;
+  onLogout: () => void;
 }) {
+  const visibleItems = menuItems.filter(
+    (item) => user.role === "admin" || user.menu_permissions.includes(item.permission),
+  );
+  const businessItems = visibleItems.filter((item) => !item.group);
+  const settingItems = visibleItems.filter((item) => item.group === "系统设置");
+
+  function renderMenuItem(item: (typeof menuItems)[number]) {
+    return (
+      <button
+        type="button"
+        key={item.id}
+        className={activeTab === item.id ? "active" : ""}
+        onClick={() => setActiveTab(item.id)}
+      >
+        {item.icon}
+        <span>{item.label}</span>
+      </button>
+    );
+  }
+
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
@@ -1427,20 +1768,26 @@ function Sidebar({
         </div>
       </div>
       <nav className="sidebar-menu" aria-label="主菜单">
-        {menuItems.map((item) => (
-          <button
-            type="button"
-            key={item.id}
-            className={activeTab === item.id ? "active" : ""}
-            onClick={() => setActiveTab(item.id)}
-          >
-            {item.icon}
-            <span>{item.label}</span>
-          </button>
-        ))}
+        {businessItems.map(renderMenuItem)}
+        {settingItems.length > 0 ? (
+          <div className="sidebar-group-label">
+            <Settings size={14} />
+            <span>系统设置</span>
+          </div>
+        ) : null}
+        {settingItems.map(renderMenuItem)}
       </nav>
       <div className="sidebar-footer">
-        <span>AI 入口已预留</span>
+        <div className="sidebar-user">
+          <span className="sidebar-user-avatar">{user.name.slice(0, 1)}</span>
+          <div>
+            <strong>{user.name}</strong>
+            <span>{user.roles.map((role) => role.name).join("、") || "未分配角色"}</span>
+          </div>
+          <button type="button" onClick={onLogout} title="退出登录" aria-label="退出登录">
+            <LogOut size={17} />
+          </button>
+        </div>
       </div>
     </aside>
   );
@@ -3142,6 +3489,222 @@ function CustomerList({
       <Pagination page={page} total={customerRows.length} pageSize={pageSize} onPageChange={setPage} />
     </>
   );
+}
+
+function EmployeeManager({
+  employees,
+  roles,
+  departments,
+  saving,
+  onSave,
+}: {
+  employees: Employee[];
+  roles: Role[];
+  departments: Department[];
+  saving: string | null;
+  onSave: (form: EmployeeFormState, employeeId?: string) => Promise<void>;
+}) {
+  const [query, setQuery] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [editing, setEditing] = useState<Employee | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [form, setForm] = useState<EmployeeFormState>(initialEmployeeForm);
+  const pageSize = 8;
+  const filtered = employees.filter((employee) => {
+    const keyword = query.trim().toLowerCase();
+    const matchesQuery = !keyword || [employee.username, employee.name, employee.phone, employee.email]
+      .some((value) => value?.toLowerCase().includes(keyword));
+    const matchesDepartment = departmentFilter === "all" || employee.department_id === departmentFilter;
+    const matchesStatus = statusFilter === "all" || employee.status === statusFilter;
+    return matchesQuery && matchesDepartment && matchesStatus;
+  });
+  const pagedRows = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+  function openCreate() {
+    setEditing(null);
+    setForm(initialEmployeeForm);
+    setModalOpen(true);
+  }
+
+  function openEdit(employee: Employee) {
+    setEditing(employee);
+    setForm({
+      username: employee.username ?? "",
+      password: "",
+      name: employee.name,
+      phone: employee.phone ?? "",
+      email: employee.email ?? "",
+      department_id: employee.department_id ?? "",
+      role_ids: employee.role_ids ?? [],
+      status: employee.status,
+    });
+    setModalOpen(true);
+  }
+
+  return (
+    <>
+      {modalOpen ? (
+        <Modal title={editing ? "编辑员工" : "新增员工"} onClose={() => setModalOpen(false)}>
+          <form className="modal-form" onSubmit={async (event) => {
+            event.preventDefault();
+            await onSave(form, editing?.id);
+            setModalOpen(false);
+          }}>
+            <Field label="登录账号" required value={form.username} onChange={(username) => setForm({ ...form, username })} />
+            <Field
+              label={editing ? "重置密码（不修改请留空）" : "初始密码"}
+              required={!editing}
+              type="password"
+              value={form.password}
+              onChange={(password) => setForm({ ...form, password })}
+            />
+            <Field label="员工姓名" required value={form.name} onChange={(name) => setForm({ ...form, name })} />
+            <Field label="手机号码" value={form.phone} onChange={(phone) => setForm({ ...form, phone })} />
+            <Field label="邮箱" type="email" value={form.email} onChange={(email) => setForm({ ...form, email })} />
+            <label className="field">
+              <span>所属部门 <b>*</b></span>
+              <select required value={form.department_id} onChange={(event) => setForm({ ...form, department_id: event.target.value })}>
+                <option value="">请选择部门</option>
+                {departments.filter((department) => department.status === "active").map((department) => (
+                  <option key={department.id} value={department.id}>{department.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>账号状态 <b>*</b></span>
+              <select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}>
+                <option value="active">启用</option>
+                <option value="disabled">停用</option>
+              </select>
+            </label>
+            <fieldset className="permission-fieldset field-wide">
+              <legend>分配角色 <b>*</b><small>支持多选</small></legend>
+              <div className="permission-grid">
+                {roles.filter((role) => role.status === "active").map((role) => (
+                  <label key={role.id}>
+                    <input
+                      type="checkbox"
+                      checked={form.role_ids.includes(role.id)}
+                      onChange={(event) => setForm({
+                        ...form,
+                        role_ids: event.target.checked
+                          ? [...form.role_ids, role.id]
+                          : form.role_ids.filter((id) => id !== role.id),
+                      })}
+                    />
+                    <span><strong>{role.name}</strong><small>{role.description || role.code}</small></span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div className="modal-actions">
+              <button className="secondary-action" type="button" onClick={() => setModalOpen(false)}>取消</button>
+              <button className="primary-action" type="submit" disabled={Boolean(saving) || form.role_ids.length === 0}>
+                {saving ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
+                保存
+              </button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+
+      <div className="list-heading-actions settings-list-heading">
+        <button className="primary-action" type="button" onClick={openCreate}><Plus size={16} />新增员工</button>
+        <span>用于开通系统账号并分配部门及角色</span>
+      </div>
+      <div className="list-filter-panel">
+        <div className="event-toolbar-actions">
+          <label className="field compact-field"><span>查询</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="账号 / 姓名 / 手机 / 邮箱" /></label>
+          <label className="field compact-field"><span>部门</span><select value={departmentFilter} onChange={(event) => setDepartmentFilter(event.target.value)}><option value="all">全部部门</option>{departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
+          <label className="field compact-field"><span>状态</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">全部状态</option><option value="active">启用</option><option value="disabled">停用</option></select></label>
+          <div className="filter-buttons"><button className="secondary-action" type="button" onClick={() => { setQuery(""); setDepartmentFilter("all"); setStatusFilter("all"); setPage(1); }}>重置</button><button className="primary-action" type="button" onClick={() => setPage(1)}>查询</button></div>
+        </div>
+      </div>
+      <div className="table-summary"><span>共 {filtered.length} 名员工</span><span>一个员工可拥有多个角色</span></div>
+      <div className="event-table-wrap">
+        {pagedRows.length === 0 ? <EmptyState text="暂无员工" /> : (
+          <table className="event-table settings-table"><thead><tr><th>员工</th><th>联系方式</th><th>部门</th><th>角色</th><th>状态</th><th>操作</th></tr></thead><tbody>
+            {pagedRows.map((employee) => <tr key={employee.id}>
+              <td><strong>{employee.name}</strong><span>{employee.username}</span></td>
+              <td>{employee.phone || "未填写"}<span>{employee.email || "未填写"}</span></td>
+              <td>{employee.department?.name || "未分配"}</td>
+              <td><div className="role-tags">{employee.roles.map((role) => <span key={role.id}>{role.name}</span>)}</div></td>
+              <td><span className={`status-pill ${employee.status === "active" ? "green" : "red"}`}>{employee.status === "active" ? "启用" : "停用"}</span></td>
+              <td><div className="table-actions align-right">{employee.role === "admin" ? <span className="built-in-label"><ShieldCheck size={14} />内置管理员</span> : <button type="button" onClick={() => openEdit(employee)}><Edit3 size={14} />编辑</button>}</div></td>
+            </tr>)}
+          </tbody></table>
+        )}
+      </div>
+      <Pagination page={page} total={filtered.length} pageSize={pageSize} onPageChange={setPage} />
+    </>
+  );
+}
+
+function RoleManager({ roles, saving, onSave }: { roles: Role[]; saving: string | null; onSave: (form: RoleFormState, roleId?: string) => Promise<void> }) {
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [editing, setEditing] = useState<Role | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [form, setForm] = useState<RoleFormState>(initialRoleForm);
+  const pageSize = 8;
+  const filtered = roles.filter((role) => !query.trim() || `${role.name}${role.code}${role.description || ""}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const pagedRows = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+  function openRole(role?: Role) {
+    setEditing(role ?? null);
+    setForm(role ? { name: role.name, code: role.code, description: role.description ?? "", menu_permissions: role.menu_permissions, status: role.status } : initialRoleForm);
+    setModalOpen(true);
+  }
+
+  return <>
+    {modalOpen ? <Modal title={editing ? "编辑角色" : "新增角色"} onClose={() => setModalOpen(false)}>
+      <form className="modal-form" onSubmit={async (event) => { event.preventDefault(); await onSave(form, editing?.id); setModalOpen(false); }}>
+        <Field label="角色名称" required value={form.name} onChange={(name) => setForm({ ...form, name })} />
+        <Field label="角色编码" required value={form.code} onChange={(code) => setForm({ ...form, code })} />
+        <TextAreaField label="角色说明" value={form.description} onChange={(description) => setForm({ ...form, description })} />
+        <label className="field"><span>角色状态 <b>*</b></span><select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="active">启用</option><option value="disabled">停用</option></select></label>
+        <fieldset className="permission-fieldset field-wide"><legend>菜单权限 <b>*</b><small>勾选后该角色才能访问对应菜单和 API</small></legend><div className="permission-grid menu-permission-grid">
+          {systemPermissionOptions.map((permission) => <label key={permission.value}><input type="checkbox" checked={form.menu_permissions.includes(permission.value)} onChange={(event) => setForm({ ...form, menu_permissions: event.target.checked ? [...form.menu_permissions, permission.value] : form.menu_permissions.filter((value) => value !== permission.value) })} /><span><strong>{permission.label}</strong></span></label>)}
+        </div></fieldset>
+        <div className="modal-actions"><button className="secondary-action" type="button" onClick={() => setModalOpen(false)}>取消</button><button className="primary-action" type="submit" disabled={Boolean(saving) || form.menu_permissions.length === 0}>{saving ? <Loader2 className="spin" size={16} /> : <Check size={16} />}保存</button></div>
+      </form>
+    </Modal> : null}
+    <div className="list-heading-actions settings-list-heading"><button className="primary-action" type="button" onClick={() => openRole()}><Plus size={16} />新增角色</button><span>角色决定员工可访问的系统菜单</span></div>
+    <div className="list-filter-panel"><div className="event-toolbar-actions"><label className="field compact-field"><span>查询</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="角色名称 / 编码" /></label><div className="filter-buttons"><button className="secondary-action" type="button" onClick={() => { setQuery(""); setPage(1); }}>重置</button><button className="primary-action" type="button" onClick={() => setPage(1)}>查询</button></div></div></div>
+    <div className="table-summary"><span>共 {filtered.length} 个角色</span><span>权限合并后作用于员工账号</span></div>
+    <div className="event-table-wrap">{pagedRows.length === 0 ? <EmptyState text="暂无角色" /> : <table className="event-table settings-table"><thead><tr><th>角色名称</th><th>角色编码</th><th>说明</th><th>菜单权限</th><th>状态</th><th>操作</th></tr></thead><tbody>{pagedRows.map((role) => <tr key={role.id}><td><strong>{role.name}</strong></td><td>{role.code}</td><td>{role.description || "未填写"}</td><td><div className="permission-summary">{role.menu_permissions.slice(0, 3).map((permission) => <span key={permission}>{systemPermissionOptions.find((item) => item.value === permission)?.label || permission}</span>)}{role.menu_permissions.length > 3 ? <small>+{role.menu_permissions.length - 3}</small> : null}</div></td><td><span className={`status-pill ${role.status === "active" ? "green" : "red"}`}>{role.status === "active" ? "启用" : "停用"}</span></td><td><div className="table-actions align-right">{role.code === "admin" ? <span className="built-in-label"><ShieldCheck size={14} />最高权限</span> : <button type="button" onClick={() => openRole(role)}><Edit3 size={14} />编辑</button>}</div></td></tr>)}</tbody></table>}</div>
+    <Pagination page={page} total={filtered.length} pageSize={pageSize} onPageChange={setPage} />
+  </>;
+}
+
+function DepartmentManager({ departments, saving, onSave }: { departments: Department[]; saving: string | null; onSave: (form: DepartmentFormState, departmentId?: string) => Promise<void> }) {
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [editing, setEditing] = useState<Department | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [form, setForm] = useState<DepartmentFormState>(initialDepartmentForm);
+  const pageSize = 8;
+  const filtered = departments.filter((department) => !query.trim() || `${department.name}${department.manager_name || ""}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const pagedRows = filtered.slice((page - 1) * pageSize, page * pageSize);
+  function openDepartment(department?: Department) { setEditing(department ?? null); setForm(department ? { name: department.name, manager_name: department.manager_name ?? "", parent_id: department.parent_id ?? "", status: department.status } : initialDepartmentForm); setModalOpen(true); }
+  function parentName(parentId?: string | null) { return departments.find((department) => department.id === parentId)?.name || "一级部门"; }
+
+  return <>
+    {modalOpen ? <Modal title={editing ? "编辑部门" : "新增部门"} onClose={() => setModalOpen(false)}><form className="modal-form" onSubmit={async (event) => { event.preventDefault(); await onSave(form, editing?.id); setModalOpen(false); }}>
+      <Field label="部门名称" required value={form.name} onChange={(name) => setForm({ ...form, name })} />
+      <Field label="部门负责人" value={form.manager_name} onChange={(manager_name) => setForm({ ...form, manager_name })} />
+      <label className="field"><span>上级部门</span><select value={form.parent_id} onChange={(event) => setForm({ ...form, parent_id: event.target.value })}><option value="">无（一级部门）</option>{departments.filter((department) => department.id !== editing?.id).map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
+      <label className="field"><span>部门状态 <b>*</b></span><select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="active">启用</option><option value="disabled">停用</option></select></label>
+      <div className="modal-actions"><button className="secondary-action" type="button" onClick={() => setModalOpen(false)}>取消</button><button className="primary-action" type="submit" disabled={Boolean(saving)}>{saving ? <Loader2 className="spin" size={16} /> : <Check size={16} />}保存</button></div>
+    </form></Modal> : null}
+    <div className="list-heading-actions settings-list-heading"><button className="primary-action" type="button" onClick={() => openDepartment()}><Plus size={16} />新增部门</button><span>用于维护员工归属和组织层级</span></div>
+    <div className="list-filter-panel"><div className="event-toolbar-actions"><label className="field compact-field"><span>查询</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="部门名称 / 负责人" /></label><div className="filter-buttons"><button className="secondary-action" type="button" onClick={() => { setQuery(""); setPage(1); }}>重置</button><button className="primary-action" type="button" onClick={() => setPage(1)}>查询</button></div></div></div>
+    <div className="table-summary"><span>共 {filtered.length} 个部门</span><span>支持维护上下级组织关系</span></div>
+    <div className="event-table-wrap">{pagedRows.length === 0 ? <EmptyState text="暂无部门" /> : <table className="event-table settings-table"><thead><tr><th>部门名称</th><th>上级部门</th><th>负责人</th><th>状态</th><th>操作</th></tr></thead><tbody>{pagedRows.map((department) => <tr key={department.id}><td><strong>{department.name}</strong></td><td>{parentName(department.parent_id)}</td><td>{department.manager_name || "未设置"}</td><td><span className={`status-pill ${department.status === "active" ? "green" : "red"}`}>{department.status === "active" ? "启用" : "停用"}</span></td><td><div className="table-actions align-right"><button type="button" onClick={() => openDepartment(department)}><Edit3 size={14} />编辑</button></div></td></tr>)}</tbody></table>}</div>
+    <Pagination page={page} total={filtered.length} pageSize={pageSize} onPageChange={setPage} />
+  </>;
 }
 
 function EmptyState({ text }: { text: string }) {

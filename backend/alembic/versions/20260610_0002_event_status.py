@@ -17,10 +17,12 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.add_column(
-        "exhibition_events",
-        sa.Column("status", sa.Text(), nullable=False, server_default="scheduled"),
-    )
+    columns = {column["name"] for column in sa.inspect(op.get_bind()).get_columns("exhibition_events")}
+    if "status" not in columns:
+        op.add_column(
+            "exhibition_events",
+            sa.Column("status", sa.Text(), nullable=False, server_default="scheduled"),
+        )
 
 
 def downgrade() -> None:

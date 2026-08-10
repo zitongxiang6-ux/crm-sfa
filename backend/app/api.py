@@ -5,10 +5,16 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.auth import (
+    create_access_token,
+    hash_password,
+    password_needs_upgrade,
+    verify_password,
+)
 from app.core.config import settings
 from app.db.session import get_db
 from app.models import (
@@ -30,6 +36,7 @@ from app.schemas import (
     CustomerUpdate,
     DepartmentCreate,
     EmployeeCreate,
+    EmployeeUpdate,
     ExhibitionEventCreate,
     ExhibitionEventUpdate,
     FollowUpCreate,
@@ -57,6 +64,7 @@ from app.services import (
     quality_for_lead,
     reject_registration_to_potential_customer,
     resolve_tenant_id,
+    SYSTEM_MENU_PERMISSIONS,
 )
 
 router = APIRouter(prefix="/api/v1")
@@ -256,8 +264,16 @@ def create_lead_record(
 def user_payload(db: Session, user: User) -> dict[str, Any]:
     roles = []
     if user.role_ids:
-        role_uuids = [UUID(role_id) for role_id in user.role_ids]
-        roles = db.scalars(select(Role).where(Role.id.in_(role_uuids))).all()
+        role_uuids = []
+        for role_id in user.role_ids:
+            try:
+                role_uuids.append(UUID(role_id))
+            except (TypeError, ValueError):
+                continue
+        if role_uuids:
+            roles = db.scalars(
+                select(Role).where(Role.tenant_id == user.tenant_id, Role.id.in_(role_uuids))
+            ).all()
     department = db.get(Department, user.department_id) if user.department_id else None
     data = model_dict(user)
     data["department"] = model_dict(department) if department else None
@@ -269,24 +285,62 @@ def user_payload(db: Session, user: User) -> dict[str, Any]:
     return data
 
 
+def validate_employee_relations(
+    db: Session, tenant_id: UUID, department_id: UUID | None, role_ids: list[str]
+) -> None:
+    if department_id:
+        department = db.get(Department, department_id)
+        if not department or department.tenant_id != tenant_id or department.status != "active":
+            raise HTTPException(status_code=422, detail="请选择有效部门")
+    parsed_role_ids = []
+    try:
+        parsed_role_ids = [UUID(role_id) for role_id in role_ids]
+    except (TypeError, ValueError) as error:
+        raise HTTPException(status_code=422, detail="角色数据无效") from error
+    valid_role_count = db.scalar(
+        select(func.count(Role.id)).where(
+            Role.tenant_id == tenant_id,
+            Role.id.in_(parsed_role_ids),
+            Role.status == "active",
+        )
+    )
+    if valid_role_count != len(set(parsed_role_ids)):
+        raise HTTPException(status_code=422, detail="请选择有效角色")
+
+
 @router.post("/auth/login", response_model=ApiResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)) -> ApiResponse:
-    tenant_id = resolve_tenant_id(db)
-    tenant = db.get(Tenant, tenant_id)
-    if tenant:
-        ensure_system_identity(db, tenant)
-        db.flush()
+    tenant = get_or_create_demo_tenant(db)
+    ensure_system_identity(db, tenant)
+    db.flush()
     user = db.scalar(
         select(User).where(
-            User.tenant_id == tenant_id,
+            User.tenant_id == tenant.id,
             User.username == payload.username,
-            User.password == payload.password,
             User.status == "active",
         )
     )
-    if not user:
+    if not user or not verify_password(payload.password, user.password):
         raise HTTPException(status_code=401, detail="用户名或密码错误")
+    if password_needs_upgrade(user.password):
+        user.password = hash_password(payload.password)
+    token, expires_in = create_access_token(user.id, user.tenant_id)
     db.commit()
+    return ApiResponse(
+        data={
+            "access_token": token,
+            "token_type": "bearer",
+            "expires_in": expires_in,
+            "user": user_payload(db, user),
+        }
+    )
+
+
+@router.get("/auth/me", response_model=ApiResponse)
+def current_user(request: Request, db: Session = Depends(get_db)) -> ApiResponse:
+    user = db.get(User, UUID(request.state.user_id))
+    if not user or user.status != "active":
+        raise HTTPException(status_code=401, detail="登录状态已失效")
     return ApiResponse(data={"user": user_payload(db, user)})
 
 
@@ -304,6 +358,16 @@ def list_departments(db: Session = Depends(get_db)) -> ApiResponse:
 @router.post("/system/departments", response_model=ApiResponse)
 def create_department(payload: DepartmentCreate, db: Session = Depends(get_db)) -> ApiResponse:
     tenant_id = resolve_tenant_id(db)
+    if db.scalar(
+        select(Department).where(
+            Department.tenant_id == tenant_id, Department.name == payload.name
+        )
+    ):
+        raise HTTPException(status_code=409, detail="部门名称已存在")
+    if payload.parent_id:
+        parent = db.get(Department, payload.parent_id)
+        if not parent or parent.tenant_id != tenant_id:
+            raise HTTPException(status_code=422, detail="上级部门无效")
     row = Department(tenant_id=tenant_id, **payload.model_dump())
     db.add(row)
     db.commit()
@@ -319,6 +383,17 @@ def update_department(
     row = db.get(Department, department_id)
     if not row or row.tenant_id != tenant_id:
         raise HTTPException(status_code=404, detail="department not found")
+    if payload.parent_id == department_id:
+        raise HTTPException(status_code=422, detail="部门不能选择自己作为上级")
+    duplicate = db.scalar(
+        select(Department).where(
+            Department.tenant_id == tenant_id,
+            Department.name == payload.name,
+            Department.id != department_id,
+        )
+    )
+    if duplicate:
+        raise HTTPException(status_code=409, detail="部门名称已存在")
     for key, value in payload.model_dump().items():
         setattr(row, key, value)
     db.commit()
@@ -338,6 +413,13 @@ def list_roles(db: Session = Depends(get_db)) -> ApiResponse:
 @router.post("/system/roles", response_model=ApiResponse)
 def create_role(payload: RoleCreate, db: Session = Depends(get_db)) -> ApiResponse:
     tenant_id = resolve_tenant_id(db)
+    if payload.code == "admin":
+        raise HTTPException(status_code=409, detail="admin 是系统内置角色编码")
+    if db.scalar(select(Role).where(Role.tenant_id == tenant_id, Role.code == payload.code)):
+        raise HTTPException(status_code=409, detail="角色编码已存在")
+    invalid_permissions = set(payload.menu_permissions) - set(SYSTEM_MENU_PERMISSIONS)
+    if invalid_permissions:
+        raise HTTPException(status_code=422, detail="存在无效菜单权限")
     row = Role(tenant_id=tenant_id, **payload.model_dump())
     db.add(row)
     db.commit()
@@ -351,6 +433,18 @@ def update_role(role_id: UUID, payload: RoleCreate, db: Session = Depends(get_db
     row = db.get(Role, role_id)
     if not row or row.tenant_id != tenant_id:
         raise HTTPException(status_code=404, detail="role not found")
+    if row.code == "admin":
+        raise HTTPException(status_code=403, detail="系统管理员角色不允许修改")
+    duplicate = db.scalar(
+        select(Role).where(
+            Role.tenant_id == tenant_id, Role.code == payload.code, Role.id != role_id
+        )
+    )
+    if duplicate:
+        raise HTTPException(status_code=409, detail="角色编码已存在")
+    invalid_permissions = set(payload.menu_permissions) - set(SYSTEM_MENU_PERMISSIONS)
+    if invalid_permissions:
+        raise HTTPException(status_code=422, detail="存在无效菜单权限")
     for key, value in payload.model_dump().items():
         setattr(row, key, value)
     db.commit()
@@ -370,7 +464,14 @@ def list_employees(db: Session = Depends(get_db)) -> ApiResponse:
 @router.post("/system/employees", response_model=ApiResponse)
 def create_employee(payload: EmployeeCreate, db: Session = Depends(get_db)) -> ApiResponse:
     tenant_id = resolve_tenant_id(db)
-    row = User(tenant_id=tenant_id, role="employee", **payload.model_dump())
+    if db.scalar(
+        select(User).where(User.tenant_id == tenant_id, User.username == payload.username)
+    ):
+        raise HTTPException(status_code=409, detail="登录账号已存在")
+    validate_employee_relations(db, tenant_id, payload.department_id, payload.role_ids)
+    values = payload.model_dump()
+    values["password"] = hash_password(values["password"])
+    row = User(tenant_id=tenant_id, role="employee", **values)
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -379,13 +480,29 @@ def create_employee(payload: EmployeeCreate, db: Session = Depends(get_db)) -> A
 
 @router.patch("/system/employees/{employee_id}", response_model=ApiResponse)
 def update_employee(
-    employee_id: UUID, payload: EmployeeCreate, db: Session = Depends(get_db)
+    employee_id: UUID, payload: EmployeeUpdate, db: Session = Depends(get_db)
 ) -> ApiResponse:
     tenant_id = resolve_tenant_id(db)
     row = db.get(User, employee_id)
     if not row or row.tenant_id != tenant_id:
         raise HTTPException(status_code=404, detail="employee not found")
-    for key, value in payload.model_dump().items():
+    if row.role == "admin":
+        raise HTTPException(status_code=403, detail="内置管理员账号不允许修改")
+    duplicate = db.scalar(
+        select(User).where(
+            User.tenant_id == tenant_id,
+            User.username == payload.username,
+            User.id != employee_id,
+        )
+    )
+    if duplicate:
+        raise HTTPException(status_code=409, detail="登录账号已存在")
+    validate_employee_relations(db, tenant_id, payload.department_id, payload.role_ids)
+    values = payload.model_dump()
+    password = values.pop("password", None)
+    if password:
+        row.password = hash_password(password)
+    for key, value in values.items():
         setattr(row, key, value)
     db.commit()
     db.refresh(row)

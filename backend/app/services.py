@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.auth import hash_password, password_needs_upgrade
 from app.core.config import settings
 from app.models import (
     AuditLog,
@@ -72,7 +73,7 @@ def ensure_system_identity(db: Session, tenant: Tenant) -> None:
         admin = User(
             tenant_id=tenant.id,
             username="admin",
-            password="admin",
+            password=hash_password("admin"),
             name="系统管理员",
             email="admin@example.com",
             department_id=department.id,
@@ -82,7 +83,8 @@ def ensure_system_identity(db: Session, tenant: Tenant) -> None:
         )
         db.add(admin)
     else:
-        admin.password = "admin"
+        if password_needs_upgrade(admin.password):
+            admin.password = hash_password("admin")
         admin.name = admin.name or "系统管理员"
         admin.department_id = department.id
         admin.role_ids = [str(role.id)]

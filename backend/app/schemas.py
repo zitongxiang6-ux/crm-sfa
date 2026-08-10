@@ -18,8 +18,8 @@ class TenantContext(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    username: str
-    password: str
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=200)
 
 
 class DepartmentCreate(BaseModel):
@@ -38,13 +38,24 @@ class RoleCreate(BaseModel):
 
 
 class EmployeeCreate(BaseModel):
-    username: str
-    password: str = "123456"
-    name: str
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=6, max_length=200)
+    name: str = Field(min_length=1, max_length=100)
     phone: str | None = None
     email: str | None = None
     department_id: uuid.UUID | None = None
-    role_ids: list[str] = Field(default_factory=list)
+    role_ids: list[str] = Field(min_length=1)
+    status: str = "active"
+
+
+class EmployeeUpdate(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: str | None = Field(default=None, min_length=6, max_length=200)
+    name: str = Field(min_length=1, max_length=100)
+    phone: str | None = None
+    email: str | None = None
+    department_id: uuid.UUID | None = None
+    role_ids: list[str] = Field(min_length=1)
     status: str = "active"
 
 

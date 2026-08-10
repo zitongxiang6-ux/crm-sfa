@@ -18,6 +18,8 @@ class Settings:
     )
     redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     web_public_base_url: str = os.getenv("WEB_PUBLIC_BASE_URL", "http://127.0.0.1:3000")
+    auth_secret: str = os.getenv("AUTH_SECRET", "crm-sfa-local-development-secret")
+    auth_token_ttl_seconds: int = int(os.getenv("AUTH_TOKEN_TTL_SECONDS", "43200"))
     demo_tenant_name: str = "Smart Home CRM Demo Tenant"
 
 

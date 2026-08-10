@@ -11,6 +11,10 @@ depends_on = None
 
 
 def upgrade() -> None:
+    inspector = sa.inspect(op.get_bind())
+    registration_columns = {
+        column["name"] for column in inspector.get_columns("project_registrations")
+    }
     for column_name in [
         "project_contact_name",
         "project_contact_phone",
@@ -21,8 +25,10 @@ def upgrade() -> None:
         "proprietor_name",
         "project_description",
     ]:
-        op.add_column("project_registrations", sa.Column(column_name, sa.Text(), nullable=True))
+        if column_name not in registration_columns:
+            op.add_column("project_registrations", sa.Column(column_name, sa.Text(), nullable=True))
 
+    customer_columns = {column["name"] for column in inspector.get_columns("customers")}
     for column in [
         sa.Column("owner_name", sa.Text(), nullable=True),
         sa.Column("legal_representative", sa.Text(), nullable=True),
@@ -40,7 +46,8 @@ def upgrade() -> None:
         sa.Column("registered_detail_address", sa.Text(), nullable=True),
         sa.Column("business_license_url", sa.Text(), nullable=True),
     ]:
-        op.add_column("customers", column)
+        if column.name not in customer_columns:
+            op.add_column("customers", column)
 
 
 def downgrade() -> None:

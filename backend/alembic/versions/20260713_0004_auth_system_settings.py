@@ -39,44 +39,64 @@ def base_columns() -> list[sa.Column]:
 
 
 def upgrade() -> None:
-    op.add_column("users", sa.Column("username", sa.Text(), nullable=True))
-    op.add_column("users", sa.Column("password", sa.Text(), nullable=True))
-    op.add_column("users", sa.Column("department_id", postgresql.UUID(as_uuid=True), nullable=True))
-    op.add_column(
-        "users",
-        sa.Column(
-            "role_ids", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")
-        ),
-    )
-
-    op.create_table(
-        "departments",
-        *base_columns(),
-        sa.Column("name", sa.Text(), nullable=False),
-        sa.Column("parent_id", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("manager_name", sa.Text(), nullable=True),
-        sa.Column("status", sa.Text(), nullable=False, server_default="active"),
-    )
-
-    op.create_table(
-        "roles",
-        *base_columns(),
-        sa.Column("name", sa.Text(), nullable=False),
-        sa.Column("code", sa.Text(), nullable=False),
-        sa.Column("description", sa.Text(), nullable=True),
-        sa.Column(
-            "menu_permissions",
-            postgresql.JSONB(),
-            nullable=False,
-            server_default=sa.text("'[]'::jsonb"),
-        ),
-        sa.Column("status", sa.Text(), nullable=False, server_default="active"),
-    )
-
     bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    user_columns = {column["name"] for column in inspector.get_columns("users")}
+    if "username" not in user_columns:
+        op.add_column("users", sa.Column("username", sa.Text(), nullable=True))
+    if "password" not in user_columns:
+        op.add_column("users", sa.Column("password", sa.Text(), nullable=True))
+    if "department_id" not in user_columns:
+        op.add_column(
+            "users", sa.Column("department_id", postgresql.UUID(as_uuid=True), nullable=True)
+        )
+    if "role_ids" not in user_columns:
+        op.add_column(
+            "users",
+            sa.Column(
+                "role_ids",
+                postgresql.JSONB(),
+                nullable=False,
+                server_default=sa.text("'[]'::jsonb"),
+            ),
+        )
+
+    table_names = set(inspector.get_table_names())
+    if "departments" not in table_names:
+        op.create_table(
+            "departments",
+            *base_columns(),
+            sa.Column("name", sa.Text(), nullable=False),
+            sa.Column("parent_id", postgresql.UUID(as_uuid=True), nullable=True),
+            sa.Column("manager_name", sa.Text(), nullable=True),
+            sa.Column("status", sa.Text(), nullable=False, server_default="active"),
+        )
+
+    if "roles" not in table_names:
+        op.create_table(
+            "roles",
+            *base_columns(),
+            sa.Column("name", sa.Text(), nullable=False),
+            sa.Column("code", sa.Text(), nullable=False),
+            sa.Column("description", sa.Text(), nullable=True),
+            sa.Column(
+                "menu_permissions",
+                postgresql.JSONB(),
+                nullable=False,
+                server_default=sa.text("'[]'::jsonb"),
+            ),
+            sa.Column("status", sa.Text(), nullable=False, server_default="active"),
+        )
+
     tenant = bind.execute(sa.text("select id from tenants order by created_at limit 1")).first()
     if tenant:
         tenant_id = tenant[0]
+        existing_admin = bind.execute(
+            sa.text("select id from users where tenant_id = :tenant_id and username = 'admin'"),
+            {"tenant_id": tenant_id},
+        ).first()
+        if existing_admin:
+            return
         department_id = uuid.uuid4()
         role_id = uuid.uuid4()
         admin_id = uuid.uuid4()

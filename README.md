@@ -79,7 +79,7 @@ All project dependency caches are configured to stay under `D:\projects\CRM SFA\
 
 ## Versioning
 
-Current version: `0.2.0`
+Current version: `0.3.0`
 
 - Release history: [`CHANGELOG.md`](CHANGELOG.md)
 - Branch and release workflow: [`docs/version-management.md`](docs/version-management.md)
